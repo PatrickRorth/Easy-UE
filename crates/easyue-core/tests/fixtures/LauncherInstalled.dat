@@ -1,0 +1,36 @@
+{
+	"InstallationList": [
+		{
+			"InstallLocation": "F:\\UE_5.8",
+			"NamespaceId": "ue",
+			"ItemId": "c5c30696e4e0482f9c0a170873975230",
+			"ArtifactId": "FabPlugin_5.8",
+			"AppVersion": "5.8.0-55116800+++UE5+Release-5.8-0.0.23-60393117-Windows",
+			"AppName": "FabPlugin_5.8"
+		},
+		{
+			"InstallLocation": "F:\\UE_5.8",
+			"NamespaceId": "89efe5924d3d467c839449ab6ab52e7f",
+			"ItemId": "dedceb9e2b444229b10c7d389a1d0bf3",
+			"ArtifactId": "ScreenFa843b6739caa7V15",
+			"AppVersion": "5.8.0-55836734+++UE5+Dev-Marketplace-Windows",
+			"AppName": "ScreenFa843b6739caa7V15"
+		},
+		{
+			"InstallLocation": "F:\\UE_5.7",
+			"NamespaceId": "ue",
+			"ItemId": "7299c1cd206b4bb58658a98199b66860",
+			"ArtifactId": "UE_5.7",
+			"AppVersion": "5.7.4-51494982+++UE5+Release-5.7-Windows",
+			"AppName": "UE_5.7"
+		},
+		{
+			"InstallLocation": "F:\\UE_5.8",
+			"NamespaceId": "ue",
+			"ItemId": "18b3b415bc434c5b974f50488360ca31",
+			"ArtifactId": "UE_5.8",
+			"AppVersion": "5.8.4-58902052+++UE5+Release-5.8-Windows",
+			"AppName": "UE_5.8"
+		}
+	]
+}
