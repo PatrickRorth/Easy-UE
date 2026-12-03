@@ -214,7 +214,7 @@ async fn run_engine(app: &AppHandle, m: &EngineManifest, plan: EnginePlan, title
     let (app3, root3, title3) = (app.clone(), root.clone(), title.to_string());
     let last2 = Mutex::new(Instant::now() - Duration::from_secs(1));
     let p2 = plan.clone();
-    let r = tauri::async_runtime::spawn_blocking(move || {
+    let r = tauri::async_runtime::spawn_blocking(move || -> Result<bool, easyue_core::swap::SwapError> {
         let epic = EpicPaths::system();
         engine_swap::swap_in(&RealFs, &epic, &p2, |i, n| {
             let mut l = last2.lock().unwrap();
@@ -223,12 +223,24 @@ async fn run_engine(app: &AppHandle, m: &EngineManifest, plan: EnginePlan, title
                 running(&app3, &root3, &title3, "swap", i as u64, n as u64);
             }
         })?;
+        let io = |e: std::io::Error| easyue_core::swap::SwapError::Io { step: "commit", source: e };
+        // The new files are in place. Epic may have started during a long swap:
+        // then the commit waits (journal 'committed'), and Fortsæt or the next
+        // check finishes it once Epic is closed.
+        engine_swap::write_engine_journal(&p2.engine, "committed").map_err(io)?;
+        if check_epic_closed().is_err() {
+            return Ok(false);
+        }
         running(&app3, &root3, &title3, "finish", 0, 0);
-        engine_swap::commit(&epic, &p2).map_err(|e| easyue_core::swap::SwapError::Io { step: "commit", source: e })
+        engine_swap::commit(&epic, &p2).map_err(io)?;
+        Ok(true)
     })
     .await
     .map_err(|e| texts::install_failed(&e.to_string()))?;
-    r.map_err(|e| crate::installer::map_io(e.io(), &root, true))?;
+    let committed = r.map_err(|e| crate::installer::map_io(e.io(), &root, true))?;
+    if !committed {
+        return Err(texts::ENGINE_COMMIT_WAITING.into());
+    }
     registry_update(|reg| reg.set(&root, plan.install_tags.clone(), "installed"));
     Ok(plan.build_version.clone())
 }
@@ -373,6 +385,21 @@ pub async fn resume_engine(app: AppHandle, engine_path: String) -> Result<(), St
             check_editor_closed(&epic_engine(&engine_path)?)?;
         }
         check_epic_closed()?;
+        // Files already swapped in, only Epic's records left: finish without downloading.
+        if engine_swap::journal_phase(&root).as_deref() == Some("committed") {
+            running(&app2, &root, &title, "finish", 0, 0);
+            let (epic, p2) = (EpicPaths::system(), plan.clone());
+            tauri::async_runtime::spawn_blocking(move || engine_swap::commit(&epic, &p2))
+                .await
+                .map_err(|e| texts::install_failed(&e.to_string()))?
+                .map_err(|e| crate::installer::map_io(&e, &root, false))?;
+            registry_update(|reg| reg.set(&root, plan.install_tags.clone(), "installed"));
+            return Ok(plan.build_version.clone());
+        }
+        // A rollback that could not finish earlier is retried before new files come in.
+        if engine_swap::journal_phase(&root).is_some() && engine_swap::recover_engine(&EpicPaths::system(), &root) == Some("rollback_incomplete") {
+            return Err(texts::ENGINE_ROLLBACK_INCOMPLETE.into());
+        }
         running(&app2, &root, &title, "download", 0, 0);
         let m = remote_manifest(&app2, &plan.app_name, &root).await?;
         if !plan_still_valid(&plan.build_version, &m.build_version) {
@@ -407,7 +434,8 @@ fn half_rows(reg: &EngineRegistry, with_plan: &[PathBuf], exists: impl Fn(&Path)
         .values()
         .filter(|e| matches!(e.state.as_str(), "installing" | "deleting"))
         .filter(|e| !with_plan.iter().any(|p| normalize_path(p) == normalize_path(&e.path)))
-        .filter(|e| exists(&e.path))
+        // A delete whose folder is gone still has Epic's records to remove.
+        .filter(|e| e.state == "deleting" || exists(&e.path))
         .map(|e| EngineJobInfo {
             engine_path: e.path.clone(),
             app_name: e.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
@@ -475,14 +503,31 @@ pub async fn engine_extra(engine_path: String) -> EngineExtra {
     .unwrap_or(EngineExtra { parts: vec![], by_easyue: false })
 }
 
-/// Finishes or rolls back engine swaps cut off by a crash.
+/// Finishes or rolls back engine swaps cut off by a crash. Waits while Epic
+/// Launcher runs (both write Epic's records); epic_sync retries after each check.
 pub fn recover_all_engines() {
-    let epic = EpicPaths::system();
-    for root in known_engine_roots() {
-        if let Some(act) = engine_swap::recover_engine(&epic, &root) {
+    let running = procs::epic_launcher_running(&procs::running_exe_paths());
+    recover_engines_at(&EpicPaths::system(), &known_engine_roots(), running);
+}
+
+pub(crate) fn recover_engines_at(epic: &EpicPaths, roots: &[PathBuf], epic_running: bool) {
+    for root in roots {
+        if engine_swap::journal_phase(root).is_none() {
+            continue;
+        }
+        if epic_running {
+            eprintln!("EasyUE: motor-genopretning venter på at Epic Launcher lukkes ({})", root.display());
+            continue;
+        }
+        if let Some(act) = engine_swap::recover_engine(epic, root) {
             eprintln!("EasyUE motor-genopretning ({}): {act}", root.display());
         }
     }
+}
+
+/// Some engine has a swap journal left by a crash or a deferred commit.
+pub(crate) fn engines_need_recovery() -> bool {
+    known_engine_roots().iter().any(|r| engine_swap::journal_phase(r).is_some())
 }
 
 // ---- install a new engine (spec 5.5) ----
@@ -770,6 +815,31 @@ mod tests {
         let e = r.get(Path::new(r"f:\ue_5.6\")).unwrap();
         assert_eq!(e.state, "installing");
         assert_eq!(e.tags, ["templates"]);
+    }
+
+    #[test]
+    fn recovery_waits_while_epic_runs() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("UE_5.6");
+        engine_swap::write_engine_journal(&root, "moving").unwrap();
+        let epic = EpicPaths {
+            launcher_installed: d.path().join("LauncherInstalled.dat"),
+            manifests_dir: d.path().join("Manifests"),
+            ue_local_app_data: d.path().join("ue"),
+            epic_backup: d.path().join("backup"),
+        };
+        recover_engines_at(&epic, std::slice::from_ref(&root), true);
+        assert!(engine_swap::journal_phase(&root).is_some(), "nothing touched while Epic runs");
+        recover_engines_at(&epic, std::slice::from_ref(&root), false);
+        assert!(engine_swap::journal_phase(&root).is_none(), "handled once Epic is closed");
+    }
+
+    #[test]
+    fn half_rows_keeps_delete_whose_folder_is_gone() {
+        let mut r = EngineRegistry::default();
+        r.set(Path::new(r"F:\Gone"), vec![], "deleting");
+        let rows = half_rows(&r, &[], |_| false);
+        assert_eq!(rows.len(), 1, "Epic's records still need removing");
     }
 
     #[test]

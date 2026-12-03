@@ -26,8 +26,10 @@ const BUILD_VERSION: &str = "engine/build/build.version";
 
 /// `old` empty = fresh install. Every name is checked with `safe_rel`.
 pub fn diff(old: &[FileEntry], new: &[FileEntry], chosen: &BTreeSet<String>, exists: impl Fn(&str) -> bool) -> Result<EngineDiff, PathError> {
-    let old_by: HashMap<&str, &FileEntry> = old.iter().map(|f| (f.name.as_str(), f)).collect();
-    let new_names: BTreeSet<&str> = new.iter().map(|f| f.name.as_str()).collect();
+    // Lowercase keys: NTFS ignores case, so Foo.dll and foo.dll are one file.
+    let key = |n: &str| n.replace('\\', "/").to_lowercase();
+    let old_by: HashMap<String, &FileEntry> = old.iter().map(|f| (key(&f.name), f)).collect();
+    let new_names: BTreeSet<String> = new.iter().map(|f| key(&f.name)).collect();
     let mut d = EngineDiff::default();
 
     for f in new {
@@ -36,19 +38,19 @@ pub fn diff(old: &[FileEntry], new: &[FileEntry], chosen: &BTreeSet<String>, exi
             continue;
         }
         let on_disk = exists(&f.name);
-        let same = old_by.get(f.name.as_str()).is_some_and(|o| o.sha1.eq_ignore_ascii_case(&f.sha1));
+        let same = old_by.get(&key(&f.name)).is_some_and(|o| o.sha1.eq_ignore_ascii_case(&f.sha1));
         if same && on_disk {
             continue;
         }
         d.changed.push(f.name.clone());
         d.download_bytes += f.size;
         if on_disk {
-            d.replace_bytes += old_by.get(f.name.as_str()).map_or(f.size, |o| o.size);
+            d.replace_bytes += old_by.get(&key(&f.name)).map_or(f.size, |o| o.size);
         }
     }
     for o in old {
         safe_rel(&o.name)?;
-        if !new_names.contains(o.name.as_str()) && wanted(&o.tags, chosen) {
+        if !new_names.contains(&key(&o.name)) && wanted(&o.tags, chosen) {
             d.removed.push(o.name.clone());
             if exists(&o.name) {
                 d.replace_bytes += o.size;

@@ -72,10 +72,13 @@ struct EngineJournal {
 pub fn write_engine_journal(engine: &Path, phase: &str) -> io::Result<()> {
     let p = engine_journal_path(engine);
     std::fs::create_dir_all(p.parent().unwrap())?;
-    std::fs::write(p, serde_json::to_vec(&EngineJournal { phase: phase.into() })?)
+    // Temp file + rename: a cut-off write never leaves a truncated journal.
+    let tmp = p.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec(&EngineJournal { phase: phase.into() })?)?;
+    std::fs::rename(&tmp, &p)
 }
 
-fn read_engine_journal(engine: &Path) -> Option<String> {
+pub fn journal_phase(engine: &Path) -> Option<String> {
     serde_json::from_slice::<EngineJournal>(&std::fs::read(engine_journal_path(engine)).ok()?).ok().map(|j| j.phase)
 }
 
@@ -130,7 +133,7 @@ pub fn swap_in(fs: &dyn Fs, epic: &EpicPaths, p: &EnginePlan, on_step: impl Fn(u
     if !p.is_new {
         backup_epic(&[&item_path(epic, &p.guid)], &epic.epic_backup, EPIC_BACKUP_KEEP).map_err(io_err("epic-backup"))?;
         if let Err(e) = mark_incomplete(epic, p, true) {
-            rollback(epic, p);
+            let _ = rollback(fs, epic, p);
             return Err(io_err("epic")(e));
         }
     }
@@ -162,44 +165,54 @@ pub fn swap_in(fs: &dyn Fs, epic: &EpicPaths, p: &EnginePlan, on_step: impl Fn(u
         Ok(())
     })();
     if result.is_err() {
-        rollback(epic, p);
+        // On a failed rollback the journal stays 'moving': the next start retries.
+        let _ = rollback(fs, epic, p);
     }
     result
 }
 
 /// Puts the old files back and the new ones back into bps, clears Epic's
 /// mark and the journal. Works from what is on disk, so it is safe after a
-/// crash at any point of `swap_in`.
-pub fn rollback(epic: &EpicPaths, p: &EnginePlan) {
+/// crash at any point of `swap_in`. If any file cannot be moved back, the
+/// backup, the journal ('moving') and Epic's mark stay, and an error is
+/// returned, so a later attempt can finish the job.
+pub fn rollback(fs: &dyn Fs, epic: &EpicPaths, p: &EnginePlan) -> io::Result<()> {
     let bps = bps_dir(&p.engine);
     let backup = engine_backup_dir(&p.engine);
+    let mut first_err: Option<io::Error> = None;
+    let mut note = |r: io::Result<()>| {
+        if let Err(e) = r {
+            first_err.get_or_insert(e);
+        }
+    };
     for n in p.removed.iter().rev() {
         let Ok(r) = safe_rel(n) else { continue };
         let b = backup.join(&r);
         if b.exists() {
             let t = p.engine.join(&r);
-            let _ = ensure_parent(&t);
-            let _ = std::fs::rename(&b, &t);
+            note(ensure_parent(&t).and_then(|_| fs.rename(&b, &t)));
         }
     }
     for n in p.changed.iter().rev() {
         let Ok(r) = safe_rel(n) else { continue };
         let (t, nb, ob) = (p.engine.join(&r), bps.join(&r), backup.join(&r));
         if !nb.exists() && t.exists() {
-            let _ = ensure_parent(&nb);
-            let _ = std::fs::rename(&t, &nb);
+            note(ensure_parent(&nb).and_then(|_| fs.rename(&t, &nb)));
         }
         if ob.exists() && !t.exists() {
-            let _ = std::fs::rename(&ob, &t);
+            note(fs.rename(&ob, &t));
         }
     }
+    if let Some(e) = first_err {
+        let _ = write_engine_journal(&p.engine, "moving");
+        return Err(e);
+    }
     if !p.is_new {
-        if let Err(e) = mark_incomplete(epic, p, false) {
-            eprintln!("EasyUE: Epic-mærket kunne ikke fjernes: {e}");
-        }
+        mark_incomplete(epic, p, false)?;
     }
     let _ = std::fs::remove_dir_all(&backup);
     let _ = std::fs::remove_file(engine_journal_path(&p.engine));
+    Ok(())
 }
 
 fn new_engine_item(epic: &EpicPaths, p: &EnginePlan) -> Value {
@@ -293,7 +306,7 @@ pub fn commit(epic: &EpicPaths, p: &EnginePlan) -> io::Result<()> {
 
 /// Finishes or rolls back a swap cut off by a crash.
 pub fn recover_engine(epic: &EpicPaths, engine: &Path) -> Option<&'static str> {
-    let phase = read_engine_journal(engine)?;
+    let phase = journal_phase(engine)?;
     let Some(plan) = load_plan(engine) else {
         let _ = std::fs::remove_file(engine_journal_path(engine));
         return None;
@@ -307,8 +320,13 @@ pub fn recover_engine(epic: &EpicPaths, engine: &Path) -> Option<&'static str> {
             }
         }
     } else {
-        rollback(epic, &plan);
-        Some("rolled_back")
+        match rollback(&crate::swap::RealFs, epic, &plan) {
+            Ok(()) => Some("rolled_back"),
+            Err(e) => {
+                eprintln!("EasyUE: motor-tilbagerulning ikke færdig (prøver igen): {e}");
+                Some("rollback_incomplete")
+            }
+        }
     }
 }
 

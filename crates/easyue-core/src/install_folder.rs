@@ -144,7 +144,11 @@ fn remove_link(p: &Path, md: &std::fs::Metadata) -> std::io::Result<()> {
 /// Deletes `root` file by file, reporting freed bytes. Links are removed,
 /// their targets are never touched.
 pub fn delete_tree(root: &Path, mut on_bytes: impl FnMut(u64)) -> std::io::Result<()> {
-    let md = std::fs::symlink_metadata(root)?;
+    let md = match std::fs::symlink_metadata(root) {
+        // Already gone (a retry): nothing left to delete.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        r => r?,
+    };
     if is_link(&md) {
         return remove_link(root, &md);
     }

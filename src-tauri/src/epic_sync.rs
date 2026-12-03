@@ -44,6 +44,14 @@ fn behind(paths: &EpicPaths) -> Vec<easyue_core::installed::InstalledEntry> {
 }
 
 pub async fn sync_pending(app: &AppHandle) {
+    // An engine swap cut off by a crash, or a commit deferred while Epic ran.
+    if crate::engines_job::engines_need_recovery() && !procs::epic_launcher_running(&procs::running_exe_paths()) {
+        let st = app.state::<InstallState>();
+        if !st.busy.swap(true, Ordering::SeqCst) {
+            let _guard = BusyGuard(&st);
+            crate::engines_job::recover_all_engines();
+        }
+    }
     let paths = EpicPaths::system();
     let engines: Vec<_> = engines_now().into_iter().filter(|e| e.source == EngineSource::Launcher).map(|e| e.path).collect();
     let pending: usize = engines.iter().map(|e| plugin_epic::pending_folders(e).len()).sum::<usize>() + behind(&paths).len();

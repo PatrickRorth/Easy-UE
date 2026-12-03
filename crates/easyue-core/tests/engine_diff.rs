@@ -85,3 +85,11 @@ fn fresh_install_downloads_all_wanted() {
     assert_eq!(d.download_bytes, 3);
     assert!(d.new_tags.is_empty(), "a fresh install has no 'new' parts");
 }
+
+#[test]
+fn case_only_rename_is_not_removed() {
+    // NTFS ignores case: Foo.dll and foo.dll are the same file.
+    let d = diff(&[f("Engine/Foo.dll", "1", 10, &[])], &[f("Engine/foo.dll", "1", 10, &[])], &chosen(&[]), all).unwrap();
+    assert!(d.removed.is_empty(), "removing Foo.dll would delete the new foo.dll");
+    assert!(d.changed.is_empty(), "same content, same file on disk");
+}

@@ -261,3 +261,28 @@ fn template_is_newest_other_engine() {
     assert_eq!(engine_template_item(&items, Path::new(r"F:\UE_5.6")).unwrap().guid(), "B");
     assert_eq!(engine_template_item(&items, Path::new(r"F:\UE_5.10")).unwrap().guid(), "C");
 }
+
+/// Fails every rename from the n-th on (a file stays locked by antivirus).
+struct LockedFs(Cell<usize>, usize);
+impl Fs for LockedFs {
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.0.set(self.0.get() + 1);
+        if self.0.get() >= self.1 {
+            return Err(io::Error::from_raw_os_error(32));
+        }
+        std::fs::rename(from, to)
+    }
+}
+
+#[test]
+fn failed_rollback_keeps_backup_and_journal_then_recovers() {
+    let e = env();
+    let p = plan(&e);
+    save_plan(&p).unwrap();
+    // Rename 1: old a -> backup, 2: new a in place, 3 (d) fails, and every rollback rename fails too.
+    assert!(swap_in(&LockedFs(Cell::new(0), 3), &e.epic, &p, |_, _| {}).is_err());
+    assert_eq!(rd(&engine_backup_dir(&e.engine).join("Engine/a")).as_deref(), Some("old-a"), "the only copy of old a is kept");
+    assert_eq!(journal_phase(&e.engine).as_deref(), Some("moving"), "next start retries the rollback");
+    assert_eq!(recover_engine(&e.epic, &e.engine), Some("rolled_back"));
+    assert_engine_as_before(&e);
+}

@@ -157,3 +157,10 @@ fn delete_never_follows_junction() {
     assert!(!root.exists());
     assert_eq!(std::fs::read_to_string(outside.join("keep.txt")).unwrap(), "precious");
 }
+
+#[test]
+fn delete_tree_of_missing_folder_is_done() {
+    // A retry after the folder was already removed continues with Epic's records.
+    let d = tempdir().unwrap();
+    assert!(delete_tree(&d.path().join("UE_5.6"), |_| {}).is_ok());
+}
