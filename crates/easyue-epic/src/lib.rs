@@ -3,12 +3,14 @@
 pub mod auth;
 pub mod library;
 pub mod engines;
+pub mod download;
 
 use auth::Session;
 use easyue_core::engines::{try_read_launcher_installed, LauncherEntry};
 use std::future::Future;
 use std::time::Duration;
-use easyue_core::fab_updates::find_updates;
+use easyue_core::fab_updates::{find_updates, LibraryAsset};
+use easyue_core::installed::{effective_entries, InstalledList};
 use easyue_core::engine_updates::{find_engine_updates, find_new_engines};
 use easyue_core::model::CheckResult;
 use easyue_core::paths::EpicPaths;
@@ -49,19 +51,29 @@ pub async fn refresh(session: &mut Session) -> Result<(), EpicError> {
 
 /// The check after `refresh`: plugin updates, engine updates, new engines and
 /// the library. Any failing part fails the whole check: a partial result would hide updates.
-pub async fn check_after_refresh(session: &mut Session, paths: &EpicPaths) -> Result<CheckResult, EpicError> {
+/// `own` is EasyUE's installed list, merged on top of LauncherInstalled.dat
+/// for plugins (engines come from Epic's file only).
+pub async fn check_after_refresh(session: &mut Session, paths: &EpicPaths, own: &InstalledList) -> Result<CheckOutput, EpicError> {
     let installed = read_installed(paths)?;
+    let plugins_installed = effective_entries(&installed, own, |p| p.is_dir());
     with_timeout(async {
         let library = library::fetch_library(session).await?;
         let remote = engines::fetch_remote_builds(session).await?;
-        Ok(CheckResult {
-            plugins: find_updates(&installed, &library),
+        let result = CheckResult {
+            plugins: find_updates(&plugins_installed, &library),
             engines: find_engine_updates(&installed, &remote),
             new_engines: find_new_engines(&installed, &remote),
             library: library::to_library_items(&library),
-        })
+        };
+        Ok(CheckOutput { result, library })
     })
     .await
+}
+
+/// A check's result plus the full library (for "Installér plugin…").
+pub struct CheckOutput {
+    pub result: CheckResult,
+    pub library: Vec<LibraryAsset>,
 }
 
 #[cfg(test)]

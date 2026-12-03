@@ -2,6 +2,8 @@
   import { listEngines, listPlugins, type Engine, type Plugin } from "../lib/api";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
+  import InstallDialog from "../components/InstallDialog.svelte";
+  import { doUndo, jobRunning, jobs } from "../lib/updates.svelte";
 
   let engines = $state<Engine[] | null>(null);
   let selected = $state<Engine | null>(null);
@@ -9,6 +11,17 @@
   let selectedPath = $state<string | null>(null);
   let plugins = $state<Plugin[] | null>(null);
   let noThumb = $state<Record<string, boolean>>({});
+  let installFor = $state<Engine | null>(null);
+
+  // Reload the plugin list after an install or undo finishes.
+  let seenChanged = jobs.changed;
+  $effect(() => {
+    const c = jobs.changed;
+    if (c !== seenChanged) {
+      seenChanged = c;
+      if (selected) select(selected);
+    }
+  });
 
   async function load() {
     try {
@@ -59,7 +72,12 @@
     {#if selected}
       <div class="view-head sub">
         <h2>{t.engines.plugins} <span class="muted">· UE {selected.version}</span></h2>
-        {#if plugins}<span class="muted">{t.engines.pluginCount(plugins.length)}</span>{/if}
+        <span class="head-right">
+          {#if plugins}<span class="muted">{t.engines.pluginCount(plugins.length)}</span>{/if}
+          {#if selected.source === "Launcher"}
+            <button class="btn" disabled={jobRunning()} onclick={() => (installFor = selected)}>{t.install.installPlugin}</button>
+          {/if}
+        </span>
       </div>
       {#if plugins === null}
         <p class="empty">…</p>
@@ -80,6 +98,10 @@
               </div>
               {#if p.versionName}<span class="badge">v{p.versionName}</span>{/if}
               <span class="badge" class:accent={p.isFab}>{p.isFab ? t.engines.fab : t.engines.local}</span>
+              {#if p.canUndo && selected}
+                {@const enginePath = selected.path}
+                <button class="btn ghost small" disabled={jobRunning()} onclick={() => doUndo(enginePath, p.folderName)}>{t.install.undo}</button>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -87,6 +109,10 @@
     {/if}
   {/if}
 </section>
+
+{#if installFor}
+  <InstallDialog engine={installFor} onclose={() => (installFor = null)} />
+{/if}
 
 <style>
   .engines { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 26px; }
@@ -98,6 +124,8 @@
   .engine.on { border-color: var(--accent); }
   .engine b { font-size: 15px; font-weight: 600; }
   .engine small { color: var(--muted); font-size: 11px; }
+  .head-right { display: flex; align-items: center; gap: 12px; }
+  .small { padding: 2px 8px; font-size: 11px; }
   .sub h2 { font-size: 14px; font-weight: 600; margin: 0; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: var(--radius); }

@@ -2,7 +2,7 @@
 //! Pure: no network. The rules were proven by the F1 spike.
 
 use crate::engines::LauncherEntry;
-use crate::model::UpdateInfo;
+use crate::model::{InstallCandidate, UpdateInfo};
 
 pub const FAB_NAMESPACE: &str = "89efe5924d3d467c839449ab6ab52e7f";
 
@@ -57,6 +57,7 @@ pub fn find_updates(installed: &[LauncherEntry], library: &[LibraryAsset]) -> Ve
                 (!v.is_empty()).then(|| (a, newest_windows(v.into_iter())))
             });
             // 2) legacy item id, restricted to the installed engine's major.minor
+            let installable = by_artifact.is_some();
             let (asset, newest) = match by_artifact {
                 Some(found) => found,
                 None => {
@@ -76,9 +77,39 @@ pub fn find_updates(installed: &[LauncherEntry], library: &[LibraryAsset]) -> Ve
                 latest_cl,
                 latest_build,
                 fab_url: asset.url.clone(),
+                installable,
             })
         })
         .collect();
     out.sort_by_key(|u| u.title.to_lowercase());
+    out
+}
+
+/// Library plugins with a Windows build for engine `engine_mm` ("5.8"),
+/// minus those whose artifact folder is already installed. Sorted by title.
+pub fn install_candidates(library: &[LibraryAsset], engine_mm: &str, installed_folders: &[String]) -> Vec<InstallCandidate> {
+    let ue = format!("UE_{engine_mm}");
+    let mut out: Vec<InstallCandidate> = library
+        .iter()
+        .filter_map(|a| {
+            let (cl_build, artifact) = a
+                .versions
+                .iter()
+                .filter(|v| v.engine_versions.iter().any(|ev| ev == &ue || ev == engine_mm))
+                .filter_map(|v| newest_windows(std::iter::once(v)).map(|nb| (nb, &v.artifact_id)))
+                .max_by_key(|((cl, _), _)| *cl)?;
+            if installed_folders.iter().any(|f| f.eq_ignore_ascii_case(artifact)) {
+                return None;
+            }
+            Some(InstallCandidate {
+                asset_id: a.asset_id.clone(),
+                namespace: a.namespace.clone(),
+                artifact_id: artifact.clone(),
+                title: a.title.clone(),
+                build_version: cl_build.1,
+            })
+        })
+        .collect();
+    out.sort_by_key(|c| c.title.to_lowercase());
     out
 }

@@ -20,6 +20,13 @@
     "allow-check-now",
     "allow-get-check-state",
     "allow-dismiss-new-purchases",
+    "allow-update-plugin",
+    "allow-install-plugin",
+    "allow-undo-plugin",
+    "allow-cancel-install",
+    "allow-get-install-state",
+    "allow-list-install-candidates",
+    "allow-list-easyue-installed",
     "notification:default",
     { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://www.fab.com/*" }] }
   ]

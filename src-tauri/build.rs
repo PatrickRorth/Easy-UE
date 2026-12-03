@@ -18,6 +18,13 @@ fn main() {
         "check_now",
         "get_check_state",
         "dismiss_new_purchases",
+        "update_plugin",
+        "install_plugin",
+        "undo_plugin",
+        "cancel_install",
+        "get_install_state",
+        "list_install_candidates",
+        "list_easyue_installed",
     ])))
     .expect("tauri build failed");
 }

@@ -4,7 +4,9 @@
 mod auth;
 mod aumid;
 mod checker;
+mod procs;
 mod commands;
+mod installer;
 mod texts;
 mod token_store;
 mod tray;
@@ -37,6 +39,7 @@ fn main() {
         .manage(auth::AuthState::new())
         .manage(checker::CheckState::new())
         .manage(checker::SeenState::load())
+        .manage(installer::InstallState::new())
         .setup(|app| {
             aumid::register();
             aumid::ensure_shortcut();
@@ -45,6 +48,8 @@ fn main() {
             if !std::env::args().any(|a| a == "--hidden") {
                 tray::show_main(app.handle());
             }
+            // Before anything else touches plugin folders.
+            installer::recover_all();
             checker::spawn_scheduler(app.handle().clone());
             Ok(())
         })
@@ -74,6 +79,13 @@ fn main() {
             checker::check_now,
             checker::get_check_state,
             checker::dismiss_new_purchases,
+            installer::update_plugin,
+            installer::install_plugin,
+            installer::undo_plugin,
+            installer::cancel_install,
+            installer::get_install_state,
+            installer::list_install_candidates,
+            installer::list_easyue_installed,
         ])
         .run(tauri::generate_context!())
         .expect("EasyUE kunne ikke starte");

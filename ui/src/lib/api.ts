@@ -26,6 +26,8 @@ export interface Plugin {
   createdBy: string | null;
   path: string;
   target: InstallTarget;
+  /** EasyUE installed or updated it and can undo. */
+  canUndo: boolean;
 }
 
 export interface ProjectView {
@@ -58,6 +60,8 @@ export interface UpdateInfo {
   installedCl: number;
   latestCl: number;
   latestBuild: string;
+  /** False when only matched by legacy item id: open Fab instead. */
+  installable: boolean;
   fabUrl: string;
 }
 
@@ -122,3 +126,41 @@ export const onAuthChanged = (f: (s: AuthStatus) => void): Promise<UnlistenFn> =
 export const onCheckState = (f: (s: CheckStateView) => void): Promise<UnlistenFn> =>
   listen<CheckStateView>("check-state", (e) => f(e.payload));
 export const openUrl = (url: string) => openerOpenUrl(url);
+
+export type InstallJobView =
+  | { kind: "idle" }
+  | { kind: "running"; enginePath: string; folder: string; title: string; doneBytes: number; totalBytes: number }
+  | { kind: "failed"; title: string; message: string }
+  | { kind: "done"; title: string; buildVersion: string };
+
+export interface InstallCandidate {
+  assetId: string;
+  namespace: string;
+  artifactId: string;
+  title: string;
+  buildVersion: string;
+}
+
+export interface InstalledEntry {
+  enginePath: string;
+  folder: string;
+  artifactId: string;
+  assetId: string;
+  namespace: string;
+  title: string;
+  buildVersion: string;
+  previousBuildVersion: string | null;
+  installedAt: string;
+  hasBackup: boolean;
+}
+
+export const updatePlugin = (enginePath: string, artifactId: string) => invoke<void>("update_plugin", { enginePath, artifactId });
+export const installPlugin = (enginePath: string, c: InstallCandidate) =>
+  invoke<void>("install_plugin", { enginePath, assetId: c.assetId, namespace: c.namespace, artifactId: c.artifactId });
+export const undoPlugin = (enginePath: string, folder: string) => invoke<void>("undo_plugin", { enginePath, folder });
+export const cancelInstall = () => invoke<void>("cancel_install");
+export const getInstallState = () => invoke<InstallJobView>("get_install_state");
+export const listInstallCandidates = (enginePath: string) => invoke<InstallCandidate[]>("list_install_candidates", { enginePath });
+export const listEasyueInstalled = () => invoke<InstalledEntry[]>("list_easyue_installed");
+export const onInstallState = (f: (s: InstallJobView) => void): Promise<UnlistenFn> =>
+  listen<InstallJobView>("install-state", (e) => f(e.payload));

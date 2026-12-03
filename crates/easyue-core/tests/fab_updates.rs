@@ -1,5 +1,5 @@
 use easyue_core::engines::LauncherEntry;
-use easyue_core::fab_updates::{changelist, find_updates, LibraryAsset, LibraryVersion, FAB_NAMESPACE};
+use easyue_core::fab_updates::{changelist, find_updates, install_candidates, LibraryAsset, LibraryVersion, FAB_NAMESPACE};
 use std::path::PathBuf;
 
 fn installed(artifact: &str, item: &str, ver: &str, loc: &str, ns: &str) -> LauncherEntry {
@@ -143,4 +143,38 @@ fn legacy_fallback_accepts_ue_prefixed_engine_versions() {
     let inst = vec![installed("Old", "item-7", "5.8.0-100", "F:\\UE_5.8", FAB_NAMESPACE)];
     let lib = vec![asset("Pref", Some("item-7"), vec![version("New58", &["UE_5.8"], &[("Windows", "5.8.0-300")])])];
     assert_eq!(find_updates(&inst, &lib).len(), 1);
+}
+
+#[test]
+fn artifact_match_is_installable_legacy_match_is_not() {
+    let inst = vec![
+        installed("ArtA", "itemA", "5.8.0-100+++UE5", "F:/UE_5.8", FAB_NAMESPACE),
+        installed("OldArtB", "legacyB", "5.8.0-100+++UE5", "F:/UE_5.8", FAB_NAMESPACE),
+    ];
+    let lib = vec![
+        asset("A", None, vec![version("ArtA", &["UE_5.8"], &[("Windows", "5.8.0-200+++UE5")])]),
+        asset("B", Some("legacyB"), vec![version("NewArtB", &["UE_5.8"], &[("Windows", "5.8.0-300+++UE5")])]),
+    ];
+    let u = find_updates(&inst, &lib);
+    assert_eq!(u.len(), 2);
+    assert!(u.iter().find(|x| x.title == "A").unwrap().installable);
+    assert!(!u.iter().find(|x| x.title == "B").unwrap().installable);
+}
+
+#[test]
+fn install_candidates_filter_by_engine_and_installed() {
+    let lib = vec![
+        asset("A", None, vec![
+            version("arta58", &["UE_5.8"], &[("Windows", "5.8.0-61091793+++UE5+Dev-Marketplace-Windows"), ("Mac", "5.8.0-99999999+++UE5")]),
+            version("arta57", &["UE_5.7"], &[("Windows", "5.7.0-70000000+++UE5")]),
+        ]),
+        asset("B", None, vec![version("artb", &["UE_5.7"], &[("Windows", "5.7.0-1+++UE5")])]),
+        asset("C", None, vec![version("cart", &["5.8"], &[("Windows", "5.8.0-5+++UE5")])]),
+    ];
+    let c = install_candidates(&lib, "5.8", &["CART".into()]);
+    assert_eq!(c.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), vec!["A"]);
+    assert_eq!(c[0].build_version, "5.8.0-61091793+++UE5+Dev-Marketplace-Windows");
+    assert_eq!(c[0].artifact_id, "arta58");
+    assert_eq!(c[0].asset_id, "A-id");
+    assert_eq!(install_candidates(&lib, "5.8", &[]).len(), 2, "C shows when not installed");
 }
