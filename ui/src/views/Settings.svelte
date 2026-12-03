@@ -2,6 +2,16 @@
   import { addProjectFolder, getSettings, pickFolder, removeProjectFolder, type Settings } from "../lib/api";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
+  import { logout, startLogin } from "../lib/api";
+  import { epic } from "../lib/updates.svelte";
+
+  async function act(f: () => Promise<void>) {
+    try {
+      await f();
+    } catch (e) {
+      showToast(t.error(e));
+    }
+  }
 
   let { onchange }: { onchange: () => void } = $props();
   let settings = $state<Settings | null>(null);
@@ -25,6 +35,17 @@
 <section class="view">
   <div class="view-head"><h1>{t.settings.title}</h1></div>
 
+  <h2>{t.settings.account}</h2>
+  <div class="account">
+    {#if epic.auth.loggedIn}
+      <span>{t.settings.loggedInAs(epic.auth.displayName ?? "?")}</span>
+      <button class="btn ghost" onclick={() => act(logout)}>{t.settings.logout}</button>
+    {:else}
+      <button class="btn" onclick={() => act(startLogin)}>{t.settings.login}</button>
+      <span class="muted">{t.settings.loginHelp}</span>
+    {/if}
+  </div>
+
   <h2>{t.settings.folders}</h2>
   <p class="muted help">{t.settings.foldersHelp}</p>
 
@@ -47,6 +68,7 @@
 
 <style>
   h2 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+  .account { display: flex; align-items: center; gap: 12px; margin: 8px 0 26px; }
   .help { margin: 0 0 14px; max-width: 560px; }
   ul { list-style: none; margin: 0 0 14px; padding: 0; max-width: 640px; }
   li {

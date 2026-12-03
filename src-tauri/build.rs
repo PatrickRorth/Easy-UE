@@ -13,6 +13,7 @@ fn main() {
         "start_login",
         "logout",
         "auth_capture",
+        "check_updates",
     ])))
     .expect("tauri build failed");
 }

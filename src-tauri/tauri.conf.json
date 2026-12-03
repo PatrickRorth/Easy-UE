@@ -14,7 +14,7 @@
       { "title": "EasyUE", "width": 1100, "height": 700, "minWidth": 800, "minHeight": 500, "decorations": true }
     ],
     "security": {
-      "csp": null,
+      "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost https://media.fab.com https:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
       "assetProtocol": { "enable": true, "scope": ["**/Saved/AutoScreenshot.png"] }
     }
   },

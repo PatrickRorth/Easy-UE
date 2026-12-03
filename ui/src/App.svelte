@@ -6,6 +6,9 @@
   import FabShop from "./views/FabShop.svelte";
   import Settings from "./views/Settings.svelte";
   import { toast } from "./lib/toast.svelte";
+  import { initEpic } from "./lib/updates.svelte";
+
+  initEpic();
 
   let view = $state<View>("projects");
   // Bumped when project folders change, so the project list reloads.
