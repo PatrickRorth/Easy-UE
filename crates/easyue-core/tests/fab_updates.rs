@@ -137,3 +137,10 @@ fn sorted_by_title_case_insensitive() {
     let titles: Vec<_> = find_updates(&inst, &lib).into_iter().map(|u| u.title).collect();
     assert_eq!(titles, vec!["Alpha", "beta"]);
 }
+
+#[test]
+fn legacy_fallback_accepts_ue_prefixed_engine_versions() {
+    let inst = vec![installed("Old", "item-7", "5.8.0-100", "F:\\UE_5.8", FAB_NAMESPACE)];
+    let lib = vec![asset("Pref", Some("item-7"), vec![version("New58", &["UE_5.8"], &[("Windows", "5.8.0-300")])])];
+    assert_eq!(find_updates(&inst, &lib).len(), 1);
+}

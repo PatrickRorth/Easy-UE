@@ -62,7 +62,7 @@ pub fn find_updates(installed: &[LauncherEntry], library: &[LibraryAsset]) -> Ve
                 None => {
                     let mm = major_minor(&e.app_version)?;
                     let a = library.iter().find(|a| a.legacy_item_id.as_deref() == Some(e.item_id.as_str()) && !e.item_id.is_empty())?;
-                    (a, newest_windows(a.versions.iter().filter(|v| v.engine_versions.iter().any(|ev| ev == &mm))))
+                    (a, newest_windows(a.versions.iter().filter(|v| v.engine_versions.iter().any(|ev| ev.strip_prefix("UE_").unwrap_or(ev) == mm))))
                 }
             };
             let (latest_cl, latest_build) = newest?;
