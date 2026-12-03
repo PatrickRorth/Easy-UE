@@ -5,6 +5,8 @@ use crate::auth::{self, AuthState, RestoreOutcome};
 use crate::{texts, token_store};
 use chrono::{DateTime, Utc};
 use easyue_core::model::{CheckResult, EngineUpdate, LibraryItem, NewEngine, UpdateInfo};
+use easyue_core::fab_updates::LibraryAsset;
+use easyue_core::installed::{self, InstalledList};
 use easyue_core::paths::EpicPaths;
 use easyue_core::seen::{self, notification_text, should_check, Seen};
 use easyue_epic::EpicError;
@@ -58,6 +60,8 @@ pub struct CheckStateView {
 
 struct Inner {
     last_good: Option<CheckResult>,
+    /// Full Fab library from the last good check (install candidates).
+    last_library: Vec<LibraryAsset>,
     status: CheckStatus,
     last_success: Option<DateTime<Utc>>,
 }
@@ -80,7 +84,7 @@ impl Drop for RunningGuard<'_> {
 
 impl CheckState {
     pub fn new() -> Self {
-        Self { inner: Mutex::new(Inner { last_good: None, status: CheckStatus::Idle, last_success: None }), running: AtomicBool::new(false), failures: AtomicU32::new(0) }
+        Self { inner: Mutex::new(Inner { last_good: None, last_library: Vec::new(), status: CheckStatus::Idle, last_success: None }), running: AtomicBool::new(false), failures: AtomicU32::new(0) }
     }
 }
 
@@ -125,7 +129,7 @@ pub async fn reset(app: &AppHandle) {
     {
         let st = app.state::<CheckState>();
         let mut inner = st.inner.lock().await;
-        *inner = Inner { last_good: None, status: CheckStatus::Idle, last_success: None };
+        *inner = Inner { last_good: None, last_library: Vec::new(), status: CheckStatus::Idle, last_success: None };
     }
     publish(app).await;
 }
@@ -154,6 +158,11 @@ pub async fn clear_login_nag(app: &AppHandle) {
     }
 }
 
+/// The Fab library from the last good check (empty before the first one).
+pub async fn last_library(app: &AppHandle) -> Vec<LibraryAsset> {
+    app.state::<CheckState>().inner.lock().await.last_library.clone()
+}
+
 /// Runs one check now unless one is already running.
 pub async fn run_check(app: &AppHandle) {
     let st = app.state::<CheckState>();
@@ -179,7 +188,7 @@ pub async fn run_check(app: &AppHandle) {
                         // Persist rotated tokens before the long calls: quitting mid-check
                         // must not leave an already-used refresh token in the keyring.
                         let _ = token_store::save(&session.saved_json());
-                        easyue_epic::check_after_refresh(session, &EpicPaths::system()).await
+                        easyue_epic::check_after_refresh(session, &EpicPaths::system(), &InstalledList::load(&installed::default_path())).await
                     }
                     Err(e) => Err(e),
                 };
@@ -213,7 +222,9 @@ pub async fn run_check(app: &AppHandle) {
             }
             let mut nag = false;
             match result {
-                Ok(r) => {
+                Ok(out) => {
+                    let r = out.result;
+                    inner.last_library = out.library;
                     let labels = seen.apply_check(&r);
                     if let Some((title, body)) = notification_text(&labels) {
                         notify(app, &title, &body);
