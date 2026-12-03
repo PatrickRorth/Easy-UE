@@ -2,7 +2,7 @@
   import { addProjectFolder, getSettings, pickFolder, removeProjectFolder, type Settings } from "../lib/api";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
-  import { logout, startLogin } from "../lib/api";
+  import { getAutostart, logout, setAutostart, startLogin } from "../lib/api";
   import { epic } from "../lib/updates.svelte";
 
   async function act(f: () => Promise<void>) {
@@ -26,6 +26,18 @@
   }
   run(getSettings, false);
 
+  let autostart = $state<boolean | null>(null);
+  getAutostart().then((v) => (autostart = v)).catch(() => {});
+  async function toggleAutostart(e: Event) {
+    const want = (e.currentTarget as HTMLInputElement).checked;
+    try {
+      autostart = await setAutostart(want);
+    } catch (err) {
+      showToast(t.error(err));
+      autostart = !want;
+    }
+  }
+
   async function add() {
     const folder = await pickFolder();
     if (folder) run(() => addProjectFolder(folder));
@@ -40,11 +52,22 @@
     {#if epic.auth.loggedIn}
       <span>{t.settings.loggedInAs(epic.auth.displayName ?? "?")}</span>
       <button class="btn ghost" onclick={() => act(logout)}>{t.settings.logout}</button>
+    {:else if epic.auth.offline}
+      <span class="muted">{t.settings.offline}</span>
+      <button class="btn ghost" onclick={() => act(logout)}>{t.settings.logout}</button>
     {:else}
       <button class="btn" onclick={() => act(startLogin)}>{t.settings.login}</button>
       <span class="muted">{t.settings.loginHelp}</span>
     {/if}
   </div>
+
+  {#if autostart !== null}
+    <label class="check">
+      <input type="checkbox" checked={autostart} onchange={toggleAutostart} />
+      <span>{t.settings.autostart}</span>
+    </label>
+    <p class="muted help">{t.settings.autostartHelp}</p>
+  {/if}
 
   <h2>{t.settings.folders}</h2>
   <p class="muted help">{t.settings.foldersHelp}</p>
@@ -70,6 +93,8 @@
   h2 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
   .account { display: flex; align-items: center; gap: 12px; margin: 8px 0 26px; }
   .help { margin: 0 0 14px; max-width: 560px; }
+  .check { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; cursor: pointer; }
+  .check + .help { margin-bottom: 26px; }
   ul { list-style: none; margin: 0 0 14px; padding: 0; max-width: 640px; }
   li {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;

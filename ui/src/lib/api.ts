@@ -45,6 +45,8 @@ export interface Settings {
 export interface AuthStatus {
   loggedIn: boolean;
   displayName: string | null;
+  /** A stored login exists but Epic could not be reached; retried every 15 min. */
+  offline: boolean;
 }
 
 export interface UpdateInfo {
@@ -57,6 +59,41 @@ export interface UpdateInfo {
   latestCl: number;
   latestBuild: string;
   fabUrl: string;
+}
+
+export interface EngineUpdate {
+  appName: string;
+  enginePath: string;
+  installedVersion: string;
+  latestVersion: string;
+  installedCl: number;
+  latestCl: number;
+}
+
+export interface NewEngine {
+  appName: string;
+  version: string;
+}
+
+export interface LibraryItem {
+  assetId: string;
+  title: string;
+  url: string;
+}
+
+export interface CheckView {
+  plugins: UpdateInfo[];
+  engines: EngineUpdate[];
+  newEngines: NewEngine[];
+  newPurchases: LibraryItem[];
+}
+
+export type CheckStatus = { kind: "idle" } | { kind: "running" } | { kind: "failed"; message: string; at: string };
+
+export interface CheckStateView {
+  lastGood: CheckView | null;
+  status: CheckStatus;
+  lastSuccess: string | null;
 }
 
 export const listEngines = () => invoke<Engine[]>("list_engines");
@@ -75,9 +112,13 @@ export async function pickFolder(): Promise<string | null> {
 export const authStatus = () => invoke<AuthStatus>("auth_status");
 export const startLogin = () => invoke<void>("start_login");
 export const logout = () => invoke<void>("logout");
-export const checkUpdates = () => invoke<UpdateInfo[]>("check_updates");
+export const checkNow = () => invoke<void>("check_now");
+export const getCheckState = () => invoke<CheckStateView>("get_check_state");
+export const dismissNewPurchases = () => invoke<CheckStateView>("dismiss_new_purchases");
+export const getAutostart = () => invoke<boolean>("get_autostart");
+export const setAutostart = (enabled: boolean) => invoke<boolean>("set_autostart", { enabled });
 export const onAuthChanged = (f: (s: AuthStatus) => void): Promise<UnlistenFn> =>
   listen<AuthStatus>("auth-changed", (e) => f(e.payload));
-export const onUpdatesChanged = (f: (u: UpdateInfo[]) => void): Promise<UnlistenFn> =>
-  listen<UpdateInfo[]>("updates-changed", (e) => f(e.payload));
+export const onCheckState = (f: (s: CheckStateView) => void): Promise<UnlistenFn> =>
+  listen<CheckStateView>("check-state", (e) => f(e.payload));
 export const openUrl = (url: string) => openerOpenUrl(url);
