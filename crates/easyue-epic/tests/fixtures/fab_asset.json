@@ -1,0 +1,23 @@
+{
+  "assetId": "asset-123",
+  "assetNamespace": "89efe5924d3d467c839449ab6ab52e7f",
+  "categories": null,
+  "customAttributes": null,
+  "description": "",
+  "distributionMethod": "",
+  "images": null,
+  "legacyItemId": "dedceb9e2b444229b10c7d389a1d0bf3",
+  "projectVersions": [
+    {
+      "artifactId": "ScreenFa843b6739caa7V15",
+      "engineVersions": ["UE_5.8"],
+      "targetPlatforms": ["Windows"],
+      "buildVersions": [
+        { "buildVersion": "5.8.0-61091793+++UE5+Dev-Marketplace-Windows", "platform": "Windows" }
+      ]
+    }
+  ],
+  "source": "",
+  "title": "ScreenFade Plugin",
+  "url": "https://www.fab.com/listings/abc"
+}
