@@ -11,3 +11,4 @@ pub mod seen;
 pub mod install_paths;
 pub mod installed;
 pub mod swap;
+pub mod manifest_tags;
