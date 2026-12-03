@@ -18,3 +18,37 @@ pub const TIP_UP_TO_DATE: &str = "EasyUE: alt er opdateret";
 pub fn tip_updates(n: usize) -> String {
     if n == 1 { "EasyUE: 1 opdatering".into() } else { format!("EasyUE: {n} opdateringer") }
 }
+
+// Plugin install (F3). Wording from docs/specs/2026-12-03-f3-plugins-design.md pkt. 5.8.
+pub const INSTALL_NOT_LOGGED_IN: &str = "Log ind hos Epic for at installere.";
+pub const INSTALL_HASH_BAD: &str = "En fil fra Epic var beskadiget. Intet er ændret. Prøv igen.";
+pub const INSTALL_NETWORK: &str = "Download fejlede: Epic svarede ikke. Intet er ændret.";
+pub const INSTALL_BAD_PATH: &str = "Epics filliste så forkert ud. Intet er ændret.";
+pub const INSTALL_LOCKED: &str = "En fil i pluginnet er i brug. Luk programmer, der bruger motoren, og prøv igen.";
+pub const INSTALL_BUSY: &str = "Et andet job kører allerede.";
+pub const INSTALL_CANCELLED: &str = "Afbrudt. Intet er ændret.";
+pub const INSTALL_NOT_EPIC_ENGINE: &str = "Plugins kan kun installeres i motorer fra Epic.";
+pub const INSTALL_NOT_INSTALLABLE: &str = "Denne opdatering kan kun installeres via Fab.";
+pub const INSTALL_NOT_FOUND: &str = "Pluginnet findes ikke i dit Fab-bibliotek. Tjek for opdateringer og prøv igen.";
+pub const INSTALL_FOLDER_MISMATCH: &str = "Epics nye version ligger i en anden mappe. Intet er ændret.";
+pub const UNDO_NOTHING: &str = "Der er intet at fortryde.";
+
+pub fn install_editor_running(version: &str) -> String {
+    format!("Luk Unreal Editor (UE {version}) først.")
+}
+
+pub fn install_no_space(drive: &str, mb: u64) -> String {
+    format!("Der mangler plads på {drive} (skal bruge {mb} MB).")
+}
+
+pub fn install_no_write(engine: &str) -> String {
+    format!("EasyUE kan ikke skrive i {engine}. Prøv at give din bruger skriveadgang til mappen.")
+}
+
+pub fn install_wrong_engine(build_mm: &str, engine_mm: &str) -> String {
+    format!("Epics build er til UE {build_mm}, ikke UE {engine_mm}. Intet er ændret.")
+}
+
+pub fn install_failed(e: &str) -> String {
+    format!("Installationen fejlede: {e}")
+}

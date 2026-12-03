@@ -16,7 +16,7 @@ pub struct ProjectView {
     pub editor_exe: Option<PathBuf>,
 }
 
-fn engines_now() -> Vec<Engine> {
+pub(crate) fn engines_now() -> Vec<Engine> {
     let paths = EpicPaths::system();
     discover_engines(&read_launcher_installed(&paths.launcher_installed), &read_registry_builds())
 }
@@ -35,7 +35,11 @@ pub async fn list_engines() -> Result<Vec<Engine>, String> {
 pub async fn list_plugins(engine_path: String) -> Result<Vec<Plugin>, String> {
     blocking(move || {
         let items = load_item_index(&EpicPaths::system().manifests_dir);
-        scan_engine_plugins(Path::new(&engine_path), &items)
+        let engine = Path::new(&engine_path);
+        let mut plugins = scan_engine_plugins(engine, &items);
+        let own = easyue_core::installed::InstalledList::load(&easyue_core::installed::default_path());
+        easyue_core::installed::overlay_plugins(&mut plugins, engine, &own);
+        plugins
     })
     .await
 }

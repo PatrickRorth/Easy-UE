@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-install-candidates"
+description = "Enables the list_install_candidates command without any pre-configured scope."
+commands.allow = ["list_install_candidates"]
+
+[[permission]]
+identifier = "deny-list-install-candidates"
+description = "Denies the list_install_candidates command without any pre-configured scope."
+commands.deny = ["list_install_candidates"]
