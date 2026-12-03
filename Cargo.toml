@@ -1,3 +1,3 @@
 [workspace]
 resolver = "2"
-members = ["crates/easyue-core", "crates/easyue-epic", "src-tauri", "spikes/fab-check", "spikes/engine-check", "spikes/fab-download"]
+members = ["crates/easyue-core", "crates/easyue-epic", "src-tauri", "spikes/fab-check", "spikes/engine-check", "spikes/fab-download", "spikes/engine-manifest"]
