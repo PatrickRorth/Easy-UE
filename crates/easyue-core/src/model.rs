@@ -38,6 +38,23 @@ pub struct Plugin {
     pub target: InstallTarget,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProjectSource {
+    Recent,
+    Folder,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub name: String,
+    pub uproject_path: PathBuf,
+    pub engine_association: String,
+    /// ISO local time, e.g. "2026-12-03T07:49:07".
+    pub last_opened: Option<String>,
+    pub source: ProjectSource,
+}
+
 /// Lowercase, `/` -> `\`, no trailing `\`. Used for dedupe everywhere.
 pub fn normalize_path(p: &Path) -> String {
     let s = p.to_string_lossy().replace('/', "\\").to_lowercase();
