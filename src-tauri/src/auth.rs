@@ -1,33 +1,51 @@
 //! Epic login: login window, session state, persisted session restore.
 //! Codes and tokens are never logged or shown.
 
-use crate::token_store;
+use crate::{checker, token_store};
 use easyue_epic::auth::{Session, LOGIN_URL};
 use easyue_epic::EpicError;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::Mutex;
 
 pub const LOGIN_WINDOW: &str = "epic-login";
 
-pub struct AuthState(pub Mutex<Option<Session>>);
+pub struct AuthState {
+    pub session: Mutex<Option<Session>>,
+    /// A stored login exists but could not be restored (network).
+    pub offline: AtomicBool,
+}
+
+impl AuthState {
+    pub fn new() -> Self {
+        Self { session: Mutex::new(None), offline: AtomicBool::new(false) }
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuthStatus {
     pub logged_in: bool,
     pub display_name: Option<String>,
+    pub offline: bool,
 }
 
-fn status_of(s: &Option<Session>) -> AuthStatus {
-    AuthStatus { logged_in: s.is_some(), display_name: s.as_ref().and_then(Session::display_name) }
+pub fn status_of(app: &AppHandle, s: &Option<Session>) -> AuthStatus {
+    let offline = s.is_none() && app.state::<AuthState>().offline.load(Ordering::SeqCst);
+    AuthStatus { logged_in: s.is_some(), display_name: s.as_ref().and_then(Session::display_name), offline }
 }
 
-async fn set_session(app: &AppHandle, session: Option<Session>) {
-    let state = app.state::<AuthState>();
-    let mut guard = state.0.lock().await;
-    *guard = session;
-    let _ = app.emit("auth-changed", status_of(&guard));
+/// Emits `auth-changed` and refreshes the tray. Call with the session lock held.
+pub fn emit_status(app: &AppHandle, s: &Option<Session>) {
+    let status = status_of(app, s);
+    let _ = app.emit("auth-changed", &status);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { checker::publish(&app).await });
+}
+
+fn set_offline(app: &AppHandle, v: bool) {
+    app.state::<AuthState>().offline.store(v, Ordering::SeqCst);
 }
 
 /// Runs on the Epic redirect page only: hands the code to Rust, never logs it.
@@ -48,8 +66,8 @@ const CAPTURE_SCRIPT: &str = r#"
 "#;
 
 #[tauri::command]
-pub async fn auth_status(state: State<'_, AuthState>) -> Result<AuthStatus, String> {
-    Ok(status_of(&*state.0.lock().await))
+pub async fn auth_status(app: AppHandle, state: State<'_, AuthState>) -> Result<AuthStatus, String> {
+    Ok(status_of(&app, &*state.session.lock().await))
 }
 
 #[tauri::command]
@@ -73,10 +91,13 @@ pub async fn logout(app: AppHandle) -> Result<(), String> {
     // Clear under the lock: a running check_updates holds it and saves tokens
     // before releasing, so clearing first would let that save resurrect them.
     let state = app.state::<AuthState>();
-    let mut guard = state.0.lock().await;
+    let mut guard = state.session.lock().await;
     *guard = None;
+    set_offline(&app, false);
     token_store::clear();
-    let _ = app.emit("auth-changed", status_of(&guard));
+    emit_status(&app, &guard);
+    drop(guard);
+    checker::reset(&app).await;
     Ok(())
 }
 
@@ -86,26 +107,67 @@ pub async fn auth_capture(app: AppHandle, code: String) -> Result<(), String> {
     let session = Session::from_code(&code).await.map_err(|e| e.to_string())?;
     // A failed save only means the next start asks for login again.
     let _ = token_store::save(&session.saved_json());
-    set_session(&app, Some(session)).await;
+    {
+        let state = app.state::<AuthState>();
+        let mut guard = state.session.lock().await;
+        *guard = Some(session);
+        set_offline(&app, false);
+        emit_status(&app, &guard);
+    }
     if let Some(w) = app.get_webview_window(LOGIN_WINDOW) {
         let _ = w.close();
     }
+    checker::clear_login_nag(&app).await;
+    let app2 = app.clone();
+    tauri::async_runtime::spawn(async move { checker::run_check(&app2).await });
     Ok(())
 }
 
-/// Background restore at startup. A rejected session is cleared; a network
-/// failure keeps the stored session for the next start.
-pub fn restore_in_background(app: AppHandle) {
-    tauri::async_runtime::spawn(async move {
-        let Some(json) = token_store::load() else { return };
-        match Session::restore(&json).await {
-            Ok(session) => {
-                // Refresh tokens rotate on login: persist the new ones.
-                let _ = token_store::save(&session.saved_json());
-                set_session(&app, Some(session)).await;
-            }
-            Err(EpicError::LoginFailed) => token_store::clear(),
-            Err(_) => {}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreOutcome {
+    Restored,
+    NoStored,
+    Rejected,
+    Offline,
+}
+
+/// Restores the stored login. A rejected login is cleared (with one "log in
+/// again" notification); a network failure keeps it and marks us offline.
+/// Never replaces a session that already exists (e.g. a fresh login).
+pub async fn try_restore(app: &AppHandle) -> RestoreOutcome {
+    let Some(json) = token_store::load() else {
+        set_offline(app, false);
+        return RestoreOutcome::NoStored;
+    };
+    let restored = Session::restore(&json).await;
+    let state = app.state::<AuthState>();
+    let mut guard = state.session.lock().await;
+    if guard.is_some() {
+        return RestoreOutcome::Restored;
+    }
+    match restored {
+        Ok(session) => {
+            // Refresh tokens rotate on login: persist the new ones.
+            let _ = token_store::save(&session.saved_json());
+            *guard = Some(session);
+            set_offline(app, false);
+            emit_status(app, &guard);
+            drop(guard);
+            checker::clear_login_nag(app).await;
+            RestoreOutcome::Restored
         }
-    });
+        Err(EpicError::LoginFailed) => {
+            token_store::clear();
+            set_offline(app, false);
+            emit_status(app, &guard);
+            drop(guard);
+            checker::login_nag(app).await;
+            RestoreOutcome::Rejected
+        }
+        Err(_) => {
+            set_offline(app, true);
+            emit_status(app, &guard);
+            RestoreOutcome::Offline
+        }
+    }
 }

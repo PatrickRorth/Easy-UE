@@ -15,4 +15,7 @@ serde_json = "1"
 easyue-core = { path = "../crates/easyue-core" }
 easyue-epic = { path = "../crates/easyue-epic" }
 keyring = { version = "3", features = ["windows-native"] }
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync", "time"] }
+tauri-plugin-notification = "2"
+chrono = { version = "0.4", features = ["serde"] }
+winreg = "0.52"

@@ -15,7 +15,10 @@
     "allow-auth-status",
     "allow-start-login",
     "allow-logout",
-    "allow-check-updates",
+    "allow-check-now",
+    "allow-get-check-state",
+    "allow-dismiss-new-purchases",
+    "notification:default",
     { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://www.fab.com/*" }] }
   ]
 }

@@ -13,7 +13,9 @@ fn main() {
         "start_login",
         "logout",
         "auth_capture",
-        "check_updates",
+        "check_now",
+        "get_check_state",
+        "dismiss_new_purchases",
     ])))
     .expect("tauri build failed");
 }
