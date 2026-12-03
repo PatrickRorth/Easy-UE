@@ -1,27 +1,60 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Always a GUI app: no console window, also for the debug exe that autostart runs.
+#![windows_subsystem = "windows"]
 
 mod auth;
-mod commands;
-mod token_store;
 mod aumid;
 mod checker;
+mod commands;
 mod texts;
+mod token_store;
+mod tray;
 
-/// Tray refresh hook (the tray arrives in Task 5).
-pub async fn refresh_tray(_app: &tauri::AppHandle, _view: &checker::CheckStateView) {}
+use tauri::WindowEvent;
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+
+pub async fn refresh_tray(app: &tauri::AppHandle, view: &checker::CheckStateView) {
+    tray::refresh(app, view).await;
+}
+
+/// First run: autostart on, remembered in settings.json.
+fn first_run_autostart(app: &tauri::AppHandle) {
+    let path = easyue_core::settings::default_path();
+    let mut s = easyue_core::settings::Settings::load(&path);
+    if s.autostart.is_none() && app.autolaunch().enable().is_ok() {
+        s.autostart = Some(true);
+        let _ = s.save(&path);
+    }
+}
 
 fn main() {
     tauri::Builder::default()
+        // Must be first: a second start only shows the running window.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_notification::init())
         .manage(auth::AuthState::new())
         .manage(checker::CheckState::new())
         .manage(checker::SeenState::load())
         .setup(|app| {
             aumid::register();
+            tray::create(app.handle())?;
+            first_run_autostart(app.handle());
+            if !std::env::args().any(|a| a == "--hidden") {
+                tray::show_main(app.handle());
+            }
             checker::spawn_scheduler(app.handle().clone());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the main window hides it to the tray; "Afslut" quits.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_engines,
@@ -31,6 +64,8 @@ fn main() {
             commands::get_settings,
             commands::add_project_folder,
             commands::remove_project_folder,
+            commands::get_autostart,
+            commands::set_autostart,
             auth::auth_status,
             auth::start_login,
             auth::logout,

@@ -12,6 +12,8 @@
     "allow-get-settings",
     "allow-add-project-folder",
     "allow-remove-project-folder",
+    "allow-get-autostart",
+    "allow-set-autostart",
     "allow-auth-status",
     "allow-start-login",
     "allow-logout",

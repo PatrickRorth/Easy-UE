@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
     #[serde(default)]
     pub project_folders: Vec<PathBuf>,
+    /// None = never decided (first run turns autostart on).
+    #[serde(default)]
+    pub autostart: Option<bool>,
 }
 
 /// `%APPDATA%\EasyUE\settings.json`

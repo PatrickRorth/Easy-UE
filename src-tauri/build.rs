@@ -9,6 +9,8 @@ fn main() {
         "get_settings",
         "add_project_folder",
         "remove_project_folder",
+        "get_autostart",
+        "set_autostart",
         "auth_status",
         "start_login",
         "logout",

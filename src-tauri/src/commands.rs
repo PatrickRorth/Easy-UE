@@ -102,3 +102,19 @@ pub fn remove_project_folder(path: String) -> Result<Settings, String> {
     let key = easyue_core::model::normalize_path(Path::new(&path));
     update_settings(|s| s.project_folders.retain(|f| easyue_core::model::normalize_path(f) != key))
 }
+
+#[tauri::command]
+pub fn get_autostart(app: tauri::AppHandle) -> bool {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let al = app.autolaunch();
+    let r = if enabled { al.enable() } else { al.disable() };
+    r.map_err(|e| format!("Kunne ikke ændre autostart: {e}"))?;
+    update_settings(|s| s.autostart = Some(enabled))?;
+    Ok(al.is_enabled().unwrap_or(enabled))
+}

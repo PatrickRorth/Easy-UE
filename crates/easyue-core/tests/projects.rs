@@ -139,7 +139,7 @@ fn resolve_engine_picks_newest_patch() {
 fn settings_roundtrip_and_broken_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sub/settings.json");
-    let s = Settings { project_folders: vec![PathBuf::from("F:\\Unreal Projects"), PathBuf::from("G:\\FAB")] };
+    let s = Settings { project_folders: vec![PathBuf::from("F:\\Unreal Projects"), PathBuf::from("G:\\FAB")], ..Default::default() };
     s.save(&path).unwrap();
     assert_eq!(Settings::load(&path), s);
     fs::write(&path, "{broken").unwrap();
