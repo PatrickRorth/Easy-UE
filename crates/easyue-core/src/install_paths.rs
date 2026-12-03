@@ -62,3 +62,24 @@ pub fn plan_layout(names: &[String]) -> Result<PluginLayout, PathError> {
     }
     Ok(PluginLayout { folder: folder.unwrap(), files })
 }
+
+/// A manifest file name as a safe path relative to the engine root: no
+/// absolute paths, drive letters, `..` or empty parts, and never inside
+/// `.egstore` or `.easyue` (EasyUE's and Epic's work folders).
+pub fn safe_rel(name: &str) -> Result<PathBuf, PathError> {
+    if name.is_empty() {
+        return Err(PathError::Empty);
+    }
+    let unsafe_ = || PathError::Unsafe(name.to_string());
+    if name.starts_with('/') || name.starts_with('\\') || name.contains(':') {
+        return Err(unsafe_());
+    }
+    let parts: Vec<&str> = name.split(['/', '\\']).collect();
+    if parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+        return Err(unsafe_());
+    }
+    if parts[0].eq_ignore_ascii_case(".egstore") || parts[0].eq_ignore_ascii_case(".easyue") {
+        return Err(unsafe_());
+    }
+    Ok(parts.iter().collect())
+}

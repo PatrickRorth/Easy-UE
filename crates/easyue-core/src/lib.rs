@@ -14,3 +14,4 @@ pub mod swap;
 pub mod manifest_tags;
 pub mod epic_records;
 pub mod plugin_epic;
+pub mod engine_diff;
