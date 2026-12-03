@@ -34,6 +34,8 @@ pub enum DownloadError {
     Network(String),
     #[error("afbrudt")]
     Cancelled,
+    #[error("disken er fuld")]
+    DiskFull,
     #[error("{0}")]
     Io(#[from] std::io::Error),
 }
@@ -58,7 +60,7 @@ pub struct PreparedDownload {
     bases: Vec<String>,
 }
 
-fn host(u: &str) -> String {
+pub(crate) fn host(u: &str) -> String {
     u.split('/').nth(2).unwrap_or("CDN").to_string()
 }
 
@@ -190,7 +192,7 @@ pub(crate) fn finish(staging: &Path, r: Result<(), DownloadError>) -> Result<(),
 }
 
 /// The same chunk path on each CDN base, the manifest's own base first.
-fn candidate_urls(link: &str, bases: &[String]) -> Vec<String> {
+pub(crate) fn candidate_urls(link: &str, bases: &[String]) -> Vec<String> {
     let first = &bases[0];
     let mut v = vec![link.to_string()];
     if let Some(rest) = link.strip_prefix(first.trim_end_matches('/')) {
@@ -201,7 +203,7 @@ fn candidate_urls(link: &str, bases: &[String]) -> Vec<String> {
     v
 }
 
-async fn fetch_chunk(client: &reqwest::Client, urls: &[String]) -> Result<(Vec<u8>, u64), DownloadError> {
+pub(crate) async fn fetch_chunk(client: &reqwest::Client, urls: &[String]) -> Result<(Vec<u8>, u64), DownloadError> {
     let mut last = String::from("CDN");
     for u in urls {
         for attempt in 0..TRIES {

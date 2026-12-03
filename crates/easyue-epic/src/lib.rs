@@ -4,6 +4,7 @@ pub mod auth;
 pub mod library;
 pub mod engines;
 pub mod download;
+pub mod engine_download;
 
 use auth::Session;
 use easyue_core::engines::{try_read_launcher_installed, LauncherEntry};

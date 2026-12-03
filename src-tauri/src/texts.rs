@@ -26,6 +26,7 @@ pub const INSTALL_NETWORK: &str = "Download fejlede: Epic svarede ikke. Intet er
 pub const INSTALL_BAD_PATH: &str = "Epics filliste så forkert ud. Intet er ændret.";
 pub const INSTALL_LOCKED: &str = "En fil i pluginnet er i brug. Luk programmer, der bruger motoren, og prøv igen.";
 pub const INSTALL_BUSY: &str = "Et andet job kører allerede.";
+pub const DISK_FULL: &str = "Disken blev fuld. Motoren er som før. Frigør plads og tryk Fortsæt.";
 pub const EPIC_RUNNING: &str = "Luk Epic Games Launcher først.";
 pub const INSTALL_CANCELLED: &str = "Afbrudt. Intet er ændret.";
 pub const INSTALL_NOT_EPIC_ENGINE: &str = "Plugins kan kun installeres i motorer fra Epic.";

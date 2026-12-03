@@ -78,6 +78,7 @@ fn map_download(e: &DownloadError, engine: &Path) -> String {
         DownloadError::BadPath(_) => texts::INSTALL_BAD_PATH.into(),
         DownloadError::HashMismatch(_) => texts::INSTALL_HASH_BAD.into(),
         DownloadError::Cancelled => texts::INSTALL_CANCELLED.into(),
+        DownloadError::DiskFull => texts::DISK_FULL.into(),
         DownloadError::Io(io) => map_io(io, engine, false),
     }
 }
