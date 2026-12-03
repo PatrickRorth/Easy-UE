@@ -1,12 +1,17 @@
 <script lang="ts">
-  import { dismissNewPurchases, openUrl, type CheckView } from "../lib/api";
-  import { relativeDate } from "../lib/format";
+  import { dismissNewPurchases, engineUpdateInfo, openUrl, type CheckView, type PartInfo } from "../lib/api";
+  import { gb, relativeDate } from "../lib/format";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
   import InstallDialog from "./InstallDialog.svelte";
-  import { buildLabel, doCancel, doUndo, doUpdate, engineLabel, epic, isRunning, jobRunning, jobs, pendingPlugins, runCheck } from "../lib/updates.svelte";
+  import EngineInstallDialog from "./EngineInstallDialog.svelte";
+  import JobCard from "./JobCard.svelte";
+  import { buildLabel, doCancel, doUndo, doUpdate, doUpdateEngine, engineLabel, epic, isRunning, jobRunning, jobs, pendingPlugins, runCheck } from "../lib/updates.svelte";
 
   let installAsset = $state<string | null>(null);
+  let installEngineApp = $state<string | null>(null);
+  /** New optional parts per engine update (asked once per panel opening). */
+  let newParts = $state<Record<string, PartInfo[]>>({});
   const job = $derived(jobs.install);
   const mb = (b: number) => Math.max(0, Math.round(b / 1_000_000));
   const isActive = (enginePath: string, folder: string) =>
@@ -17,6 +22,15 @@
 
   const engineName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? p;
   const status = $derived(epic.check.status);
+
+  $effect(() => {
+    for (const e of view.engines) {
+      if (newParts[e.enginePath] === undefined) {
+        newParts[e.enginePath] = [];
+        engineUpdateInfo(e.enginePath).then((i) => (newParts[e.enginePath] = i.newParts)).catch(() => {});
+      }
+    }
+  });
 
   async function act(f: () => Promise<unknown>) {
     try {
@@ -39,16 +53,19 @@
           <li>
             <div class="info">
               <div class="title">{t.updates.engineUpdate(engineLabel(e.appName), e.installedVersion, e.latestVersion)}</div>
-              <small class="muted">{t.updates.f4}</small>
+              {#each newParts[e.enginePath] ?? [] as p (p.tag)}
+                <small class="muted block">{t.updates.newPart(p.label, gb(p.bytes))}</small>
+              {/each}
             </div>
+            <button class="btn" disabled={jobRunning()} onclick={() => doUpdateEngine(e.enginePath, engineLabel(e.appName))}>{t.motor.update}</button>
           </li>
         {/each}
         {#each view.newEngines as e (e.appName)}
           <li>
             <div class="info">
               <div class="title">{t.updates.newEngine(engineLabel(e.appName))}</div>
-              <small class="muted">{t.updates.f4}</small>
             </div>
+            <button class="btn" disabled={jobRunning()} onclick={() => (installEngineApp = e.appName)}>{t.install.installTo}</button>
           </li>
         {/each}
       </ul>
@@ -76,7 +93,9 @@
       </ul>
     {/if}
 
-    {#if job.kind === "running" && !plugins.some((u) => isActive(u.enginePath, u.artifactId))}
+    {#if job.kind === "running" && job.job === "engine"}
+      <div class="jobcard"><JobCard /></div>
+    {:else if job.kind === "running" && !plugins.some((u) => isActive(u.enginePath, u.artifactId))}
       <h3>{job.title}</h3>
       <ul>
         <li>
@@ -135,6 +154,10 @@
   <InstallDialog assetId={installAsset} onclose={() => (installAsset = null)} />
 {/if}
 
+{#if installEngineApp}
+  <EngineInstallDialog appName={installEngineApp} onclose={() => (installEngineApp = null)} />
+{/if}
+
 <style>
   .panel {
     position: absolute; top: calc(100% + 8px); right: 0; width: 400px; z-index: 10;
@@ -155,6 +178,8 @@
   .info { flex: 1; min-width: 0; }
   .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   small { font-size: 11px; }
+  .block { display: block; }
+  .jobcard { padding: 8px 8px 0; }
   .foot {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 10px 14px; border-top: 1px solid var(--border); font-size: 12px;

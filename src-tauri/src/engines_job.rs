@@ -395,6 +395,28 @@ pub struct EngineJobInfo {
     pub app_name: String,
     pub is_new: bool,
     pub build_version: String,
+    /// "plan" (download/swap can continue), "installing" or "deleting".
+    pub state: String,
+    pub can_resume: bool,
+}
+
+/// Registry folders left "installing" or "deleting" without a saved plan
+/// (cut off before the plan was written, or during a delete).
+fn half_rows(reg: &EngineRegistry, with_plan: &[PathBuf], exists: impl Fn(&Path) -> bool) -> Vec<EngineJobInfo> {
+    reg.engines
+        .values()
+        .filter(|e| matches!(e.state.as_str(), "installing" | "deleting"))
+        .filter(|e| !with_plan.iter().any(|p| normalize_path(p) == normalize_path(&e.path)))
+        .filter(|e| exists(&e.path))
+        .map(|e| EngineJobInfo {
+            engine_path: e.path.clone(),
+            app_name: e.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
+            is_new: true,
+            build_version: String::new(),
+            state: e.state.clone(),
+            can_resume: false,
+        })
+        .collect()
 }
 
 fn known_engine_roots() -> Vec<PathBuf> {
@@ -409,10 +431,48 @@ fn known_engine_roots() -> Vec<PathBuf> {
 
 #[tauri::command]
 pub fn list_engine_jobs() -> Vec<EngineJobInfo> {
-    known_engine_roots()
+    let mut v: Vec<EngineJobInfo> = known_engine_roots()
         .into_iter()
-        .filter_map(|r| engine_swap::load_plan(&r).map(|p| EngineJobInfo { engine_path: r, app_name: p.app_name, is_new: p.is_new, build_version: p.build_version }))
-        .collect()
+        .filter_map(|r| {
+            engine_swap::load_plan(&r).map(|p| EngineJobInfo {
+                engine_path: r,
+                app_name: p.app_name,
+                is_new: p.is_new,
+                build_version: p.build_version,
+                state: "plan".into(),
+                can_resume: true,
+            })
+        })
+        .collect();
+    let with_plan: Vec<PathBuf> = v.iter().map(|j| j.engine_path.clone()).collect();
+    v.extend(half_rows(&EngineRegistry::load(&registry_path()), &with_plan, Path::exists));
+    v
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineExtra {
+    /// Danish names of the installed optional parts.
+    pub parts: Vec<String>,
+    /// Installed by EasyUE (offer the Windows prerequisites).
+    pub by_easyue: bool,
+}
+
+/// Part badges for one engine (read once from its manifest, then remembered).
+#[tauri::command]
+pub async fn engine_extra(engine_path: String) -> EngineExtra {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = PathBuf::from(&engine_path);
+        let reg = EngineRegistry::load(&registry_path());
+        let by_easyue = reg.get(&root).is_some_and(|e| e.state == "installed");
+        let tags: Vec<String> = match reg.get(&root) {
+            Some(e) => e.tags.clone(),
+            None => local_state(&root).map(|(_, _, _, c)| c.into_iter().collect()).unwrap_or_default(),
+        };
+        EngineExtra { parts: tags.iter().map(|t| easyue_core::manifest_tags::part_label(t)).collect(), by_easyue }
+    })
+    .await
+    .unwrap_or(EngineExtra { parts: vec![], by_easyue: false })
 }
 
 /// Finishes or rolls back engine swaps cut off by a crash.
@@ -509,6 +569,14 @@ pub async fn engine_parts(app: AppHandle, app_name: String) -> Result<PartsView,
         default_folder,
         rate_bps: measured_bps().unwrap_or(FALLBACK_BPS),
     })
+}
+
+/// Free bytes on the drive of `folder` (its nearest existing parent).
+#[tauri::command]
+pub fn free_space(folder: String) -> Option<u64> {
+    let p = PathBuf::from(folder.trim());
+    let probe = p.ancestors().find(|a| a.exists())?;
+    procs::free_bytes(probe)
 }
 
 fn project_dirs() -> Vec<PathBuf> {
@@ -702,5 +770,19 @@ mod tests {
         let e = r.get(Path::new(r"f:\ue_5.6\")).unwrap();
         assert_eq!(e.state, "installing");
         assert_eq!(e.tags, ["templates"]);
+    }
+
+    #[test]
+    fn half_rows_lists_unfinished_without_plan() {
+        let mut r = EngineRegistry::default();
+        r.set(Path::new(r"F:\UE_5.6"), vec![], "installing");
+        r.set(Path::new(r"F:\UE_5.5"), vec![], "deleting");
+        r.set(Path::new(r"F:\UE_5.4"), vec![], "installing");
+        r.set(Path::new(r"F:\UE_5.8"), vec![], "installed");
+        r.set(Path::new(r"F:\Gone"), vec![], "installing");
+        let rows = half_rows(&r, &[PathBuf::from(r"f:\ue_5.4")], |p| !p.ends_with("Gone"));
+        let got: Vec<(String, String, bool)> = rows.iter().map(|j| (j.app_name.clone(), j.state.clone(), j.can_resume)).collect();
+        assert_eq!(got, [("UE_5.5".to_string(), "deleting".to_string(), false), ("UE_5.6".to_string(), "installing".to_string(), false)]);
+        assert!(rows.iter().all(|j| j.is_new));
     }
 }

@@ -3,7 +3,7 @@
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
   import { getAutostart, logout, setAutostart, startLogin } from "../lib/api";
-  import { epic } from "../lib/updates.svelte";
+  import { epic, jobs, reloadEngineJobs } from "../lib/updates.svelte";
 
   async function act(f: () => Promise<void>) {
     try {
@@ -25,6 +25,7 @@
     }
   }
   run(getSettings, false);
+  reloadEngineJobs();
 
   let autostart = $state<boolean | null>(null);
   getAutostart().then((v) => (autostart = v)).catch(() => {});
@@ -60,6 +61,9 @@
       <span class="muted">{t.settings.loginHelp}</span>
     {/if}
   </div>
+  {#if jobs.sync.pending > 0}
+    <p class="muted help">{t.sync.waiting}</p>
+  {/if}
 
   {#if autostart !== null}
     <label class="check">

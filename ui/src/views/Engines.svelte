@@ -1,9 +1,13 @@
 <script lang="ts">
-  import { listEngines, listPlugins, type Engine, type Plugin } from "../lib/api";
+  import { engineExtra, engineSize, listEngines, listPlugins, runPrereqs, type Engine, type EngineExtra, type EngineJobInfo, type Plugin } from "../lib/api";
+  import { gb, majorMinor } from "../lib/format";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
   import InstallDialog from "../components/InstallDialog.svelte";
-  import { doUndo, jobRunning, jobs } from "../lib/updates.svelte";
+  import EngineInstallDialog from "../components/EngineInstallDialog.svelte";
+  import ConfirmDialog from "../components/ConfirmDialog.svelte";
+  import JobCard from "../components/JobCard.svelte";
+  import { doDeleteEngine, doResumeEngine, doUndo, doUpdateEngine, engineLabel, epic, jobRunning, jobs } from "../lib/updates.svelte";
 
   let engines = $state<Engine[] | null>(null);
   let selected = $state<Engine | null>(null);
@@ -12,29 +16,59 @@
   let plugins = $state<Plugin[] | null>(null);
   let noThumb = $state<Record<string, boolean>>({});
   let installFor = $state<Engine | null>(null);
+  let installEngineOpen = $state(false);
+  let extra = $state<Record<string, EngineExtra>>({});
+  /** The delete waiting for confirmation: name, folder and size (null while measuring). */
+  let confirmDelete = $state<{ name: string; path: string; bytes: number | null } | null>(null);
 
-  // Reload the plugin list after an install or undo finishes.
+  // Reload engines and plugins after an install, update, delete or undo finishes.
   let seenChanged = jobs.changed;
   $effect(() => {
     const c = jobs.changed;
     if (c !== seenChanged) {
       seenChanged = c;
-      if (selected) select(selected);
+      load();
     }
   });
+
+  const normPath = (p: string) => p.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  const nameOf = (e: Engine) => `UE ${majorMinor(e.version)}`;
+  const updateFor = (e: Engine) => epic.check.lastGood?.engines.find((u) => normPath(u.enginePath) === normPath(e.path));
+  const jobName = (j: EngineJobInfo) => engineLabel(j.appName);
+  const unfinishedText = (j: EngineJobInfo) =>
+    j.state === "deleting" ? t.motor.unfinishedDelete : j.isNew ? t.motor.unfinishedInstall : t.motor.unfinishedUpdate;
 
   async function load() {
     try {
       const list = await listEngines();
       list.sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
       engines = list;
-      if (list.length) select(list[0]);
+      const keep = list.find((e) => selectedPath && normPath(e.path) === normPath(selectedPath));
+      if (keep ?? list[0]) select(keep ?? list[0]);
+      for (const e of list) {
+        if (e.source === "Launcher") engineExtra(e.path).then((x) => (extra[e.path] = x)).catch(() => {});
+      }
     } catch (e) {
       engines = [];
       showToast(t.error(e));
     }
   }
   load();
+
+  async function askDelete(name: string, path: string) {
+    confirmDelete = { name, path, bytes: null };
+    const bytes = await engineSize(path).catch(() => 0);
+    if (confirmDelete?.path === path) confirmDelete.bytes = bytes;
+  }
+
+  async function prereqs(path: string) {
+    try {
+      await runPrereqs(path);
+      showToast(t.motor.prereqsStarted);
+    } catch (e) {
+      showToast(t.error(e));
+    }
+  }
 
   async function select(e: Engine) {
     selected = e;
@@ -51,7 +85,27 @@
 </script>
 
 <section class="view">
-  <div class="view-head"><h1>{t.engines.title}</h1></div>
+  <div class="view-head">
+    <h1>{t.engines.title}</h1>
+    <button class="btn" disabled={jobRunning() || !epic.auth.loggedIn} onclick={() => (installEngineOpen = true)}>{t.motor.installEngine}</button>
+  </div>
+
+  <JobCard />
+
+  {#each jobs.engineJobs as j (j.enginePath)}
+    <div class="unfinished">
+      <div class="info">
+        <b>{unfinishedText(j)} · {jobName(j)}</b>
+        <small class="muted">{j.enginePath}</small>
+      </div>
+      {#if j.canResume}
+        <button class="btn" disabled={jobRunning()} onclick={() => doResumeEngine(j.enginePath, jobName(j), j.isNew)}>{t.motor.resume}</button>
+      {/if}
+      {#if j.isNew}
+        <button class="btn ghost" disabled={jobRunning()} onclick={() => askDelete(jobName(j), j.enginePath)}>{t.motor.deleteBtn}</button>
+      {/if}
+    </div>
+  {/each}
 
   {#if engines === null}
     <p class="empty">{t.engines.loading}</p>
@@ -65,9 +119,27 @@
           <small>{e.path}</small>
           {#if e.source === "Registry"}<span class="badge">{t.engines.sourceBuild}</span>{/if}
           {#if !e.editorExe}<span class="badge warn">{t.engines.noEditor}</span>{/if}
+          {#if extra[e.path]?.parts.length}
+            <span class="parts">{#each extra[e.path].parts as p (p)}<span class="badge">{p}</span>{/each}</span>
+          {/if}
         </button>
       {/each}
     </div>
+
+    {#if selected && selected.source === "Launcher"}
+      {@const sel = selected}
+      {@const upd = updateFor(sel)}
+      <div class="actions">
+        {#if upd}
+          <span class="muted">{upd.installedVersion} → {upd.latestVersion}</span>
+          <button class="btn" disabled={jobRunning()} onclick={() => doUpdateEngine(sel.path, nameOf(sel))}>{t.motor.update}</button>
+        {/if}
+        {#if extra[sel.path]?.byEasyue}
+          <button class="btn ghost" onclick={() => prereqs(sel.path)}>{t.motor.prereqs}</button>
+        {/if}
+        <button class="btn ghost" disabled={jobRunning()} onclick={() => askDelete(nameOf(sel), sel.path)}>{t.motor.delete}</button>
+      </div>
+    {/if}
 
     {#if selected}
       <div class="view-head sub">
@@ -114,6 +186,21 @@
   <InstallDialog engine={installFor} onclose={() => (installFor = null)} />
 {/if}
 
+{#if installEngineOpen}
+  <EngineInstallDialog onclose={() => (installEngineOpen = false)} />
+{/if}
+
+{#if confirmDelete}
+  {@const d = confirmDelete}
+  <ConfirmDialog
+    text={d.bytes === null ? t.motor.measuring : t.motor.deleteConfirm(d.name, gb(d.bytes), d.path)}
+    confirmLabel={t.motor.deleteBtn}
+    disabled={d.bytes === null || jobRunning()}
+    onconfirm={() => doDeleteEngine(d.path, d.name)}
+    onclose={() => (confirmDelete = null)}
+  />
+{/if}
+
 <style>
   .engines { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 26px; }
   .engine {
@@ -124,6 +211,14 @@
   .engine.on { border-color: var(--accent); }
   .engine b { font-size: 15px; font-weight: 600; }
   .engine small { color: var(--muted); font-size: 11px; }
+  .parts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; max-width: 260px; }
+  .actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: -14px 0 20px; }
+  .unfinished {
+    display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 14px;
+    border: 1px solid #4a3a22; border-radius: 10px; background: var(--accent-soft);
+  }
+  .unfinished .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .unfinished small { font-size: 11px; }
   .head-right { display: flex; align-items: center; gap: 12px; }
   .small { padding: 2px 8px; font-size: 11px; }
   .sub h2 { font-size: 14px; font-weight: 600; margin: 0; }

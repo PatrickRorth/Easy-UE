@@ -99,6 +99,8 @@ fn main() {
             engines_job::install_engine,
             engines_job::run_prereqs,
             engines_job::engine_size,
+            engines_job::engine_extra,
+            engines_job::free_space,
             engines_job::delete_engine,
         ])
         .run(tauri::generate_context!())
