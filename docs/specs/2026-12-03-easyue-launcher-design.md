@@ -112,6 +112,25 @@ EasyUE/
 | **F4 · Motorinstallation/-opdatering** | Samme manifestflow for `UE_5.x` (namespace `ue`). Kan genoptages. Opdatering henter kun ændrede filer ved at sammenligne manifester. Viser plads og tid. | 5.8.4 → 5.8.x opdateret uden fuld download. |
 | **F5 · Fab-butik** | Fab.com i et indlejret vindue med brugerens session. Efter køb opdateres biblioteket, og "Installér til motor" tilbydes. | Et gratis Fab-produkt kan "købes" og installeres uden Epic-launcheren. |
 
+### F1-resultat (2026-12-03, spike `spikes/fab-check`, branch `f1-spike`)
+
+**JA:** Fab-API'et kender nyere builds, selvom Epic-launcheren siger "Found 0 Mod to UPDATE".
+
+| Plugin (UE 5.8) | Lokal CL | Fab (bibliotek = manifest) |
+|---|---|---|
+| ScreenFade Plugin | 55836734 | 61091793 ⬆ |
+| PCGEx | 59395599 | 61161087 ⬆ |
+| NWIRO AI Pro | 59300562 | 61112540 ⬆ |
+| Steam Integration & Multiplayer | 59350967 | 61012680 ⬆ |
+
+- 40 installerede Fab-varer: 4 har en nyere version, 35 er opdaterede, 1 er ukendt (`AsyncLoa0a74ccc95d81V14` findes ikke i biblioteket under det artifact- eller item-id).
+- Biblioteket har 671 varer.
+- **Match-regel:** `LauncherInstalled.dat.ArtifactId` = `FabAsset.project_versions[].artifact_id`. Reserve: `ItemId` = `legacy_item_id`.
+- **Versionssammenligning:** changelist = tallet efter første `-` i `AppVersion`/`build_version`.
+- `fab_asset_manifest(artifact_id, asset_namespace, asset_id, "Windows")` gav `DownloadInfo` med samme build. Det betyder, at download i F3 er mulig.
+- Login: `egs-api` 0.14 `auth_code(None, Some(code))` virkede med launcher-klienten. Koden blev læst fra udklipsholderen og aldrig vist.
+- Cesium står ikke i `LauncherInstalled.dat`, så det er installeret ad en anden vej og undersøges separat.
+
 ## 9. Risici
 
 1. **Epics brugsvilkår:** Uofficielle API'er bruges, ligesom i Legendary og Heroic. Epic har tolereret det i årevis, men det er ikke en garanti. Afbødning: få kald, ingen automatiske køb, tydelig "ikke tilknyttet Epic"-tekst.

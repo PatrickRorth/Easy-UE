@@ -1,0 +1,13 @@
+[package]
+name = "fab-check"
+version = "0.0.0"
+edition = "2021"
+publish = false
+# THROWAWAY SPIKE (F1): answers "can the Fab API see newer plugin versions?". Not product code.
+
+[dependencies]
+egs-api = "=0.14.0"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+arboard = { version = "3", default-features = false }
