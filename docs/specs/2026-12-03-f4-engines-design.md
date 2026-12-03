@@ -125,7 +125,7 @@ A interrupted run is marked `bIsIncompleteInstall`. A does the same, and also ke
   - The previous `.manifest`, `.item` and `.dat` entry are saved in `<engine>\.easyue\backup\<folder>\epic\` during the swap.
   - Undo puts them back. Undo of a fresh install removes them.
 - **One-time sync:** at startup (or via a button in Settings), every entry in `installed.json` whose Epic version differs is brought into sync. This needs a manifest download, i.e. login, and Epic Launcher must be closed.
-- **The F3 swap journal** gets one more phase, `epic`, so a crash between the swap and the Epic writes is finished on the next start.
+- **Crash between the swap and the Epic writes:** before the swap, what will be written (raw manifest + version) is saved in `<engine>\.easyue\epic-pending\<folder>\`. The next start writes it to Epic without the network. This replaces a new journal phase.
 
 ### 5.3 Optional parts (install tags)
 - **Own reader:** a minimal binary-manifest reader in `easyue-core` returns `filename → tags` (header, zlib, skip meta and chunk list, file list). It is tested on a fixture built from a real manifest.
