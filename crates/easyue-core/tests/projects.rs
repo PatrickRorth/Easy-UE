@@ -48,7 +48,7 @@ fn duplicates_across_engines_merge_newest() {
     let upper = file.to_string_lossy().to_uppercase();
     write_ini(lad.path(), "5.7", &[(fwd, "2026.01.01-10.00.00")]);
     write_ini(lad.path(), "5.8", &[(upper, "2026.06.01-10.00.00")]);
-    let list = list_projects(lad.path(), &[]);
+    let list = list_projects(lad.path(), &[projects.path().to_path_buf()]);
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].name, "Dup");
     assert_eq!(list[0].last_opened.as_deref(), Some("2026-06-01T10:00:00Z"));
@@ -112,7 +112,8 @@ fn sort_order() {
         "5.8",
         &[(old.to_string_lossy().into_owned(), "2026.01.01-00.00.00"), (new.to_string_lossy().into_owned(), "2026.03.01-00.00.00")],
     );
-    let names: Vec<_> = list_projects(lad.path(), &[scan.path().to_path_buf()]).into_iter().map(|p| p.name).collect();
+    let names: Vec<_> =
+        list_projects(lad.path(), &[root.path().to_path_buf(), scan.path().to_path_buf()]).into_iter().map(|p| p.name).collect();
     assert_eq!(names, vec!["New", "Old", "Abe", "Zed"]);
 }
 
@@ -188,7 +189,28 @@ fn utf16_editor_settings_ini_is_read() {
         file.to_string_lossy()
     );
     fs::write(dir.join("EditorSettings.ini"), utf16le_with_bom(&ini)).unwrap();
-    let list = list_projects(lad.path(), &[]);
+    let list = list_projects(lad.path(), &[projects.path().to_path_buf()]);
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].name, "Spil_ø");
+}
+
+#[test]
+fn only_chosen_folders_are_listed() {
+    // Recently opened projects outside the chosen folders are not shown;
+    // the ini only supplies "last opened" for projects inside them.
+    let lad = tempfile::tempdir().unwrap();
+    let chosen = tempfile::tempdir().unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let inside = make_project(chosen.path(), "Inside", "5.8");
+    let outside = make_project(elsewhere.path(), "Outside", "5.8");
+    write_ini(
+        lad.path(),
+        "5.8",
+        &[(inside.to_string_lossy().into_owned(), "2026.05.05-05.05.05"), (outside.to_string_lossy().into_owned(), "2026.06.06-06.06.06")],
+    );
+    let list = list_projects(lad.path(), &[chosen.path().to_path_buf()]);
+    let names: Vec<_> = list.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, vec!["Inside"]);
+    assert_eq!(list[0].last_opened.as_deref(), Some("2026-05-05T05:05:05Z"));
+    assert!(list_projects(lad.path(), &[]).is_empty(), "no folders chosen: no projects");
 }

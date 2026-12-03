@@ -89,37 +89,29 @@ fn make_project(path: PathBuf, last_opened: Option<String>, source: ProjectSourc
     }
 }
 
+/// Projects come only from the folders the user chose (Indstillinger).
+/// Unreal's "recently opened" lists only add the last-opened time for
+/// projects inside those folders; projects elsewhere are never shown.
 pub fn list_projects(ue_local_app_data: &Path, folders: &[PathBuf]) -> Vec<Project> {
     let mut by_key: HashMap<String, Project> = HashMap::new();
-    let mut candidates: Vec<(PathBuf, Option<String>, ProjectSource)> = Vec::new();
+    for f in folders {
+        for path in scan_project_folder(f, 3) {
+            if path.is_file() {
+                by_key.entry(normalize_path(&path)).or_insert_with(|| make_project(path, None, ProjectSource::Folder));
+            }
+        }
+    }
 
     if let Ok(versions) = fs::read_dir(ue_local_app_data) {
         for v in versions.flatten() {
             let ini = v.path().join("Saved/Config/WindowsEditor/EditorSettings.ini");
-            if let Some(text) = read_text(&ini) {
-                candidates.extend(parse_recent_projects(&text).into_iter().map(|(p, t)| (p, t, ProjectSource::Recent)));
-            }
-        }
-    }
-    for f in folders {
-        candidates.extend(scan_project_folder(f, 3).into_iter().map(|p| (p, None, ProjectSource::Folder)));
-    }
-
-    for (path, time, source) in candidates {
-        if !path.is_file() {
-            continue;
-        }
-        let key = normalize_path(&path);
-        match by_key.get_mut(&key) {
-            None => {
-                by_key.insert(key, make_project(path, time, source));
-            }
-            Some(existing) => {
-                // ISO strings compare chronologically; None < Some.
-                if time > existing.last_opened {
-                    existing.last_opened = time;
-                }
-                if source == ProjectSource::Recent {
+            let Some(text) = read_text(&ini) else { continue };
+            for (path, time) in parse_recent_projects(&text) {
+                if let Some(existing) = by_key.get_mut(&normalize_path(&path)) {
+                    // ISO strings compare chronologically; None < Some.
+                    if time > existing.last_opened {
+                        existing.last_opened = time;
+                    }
                     existing.source = ProjectSource::Recent;
                 }
             }

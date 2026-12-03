@@ -41,7 +41,7 @@ export const t = {
   settings: {
     title: "Indstillinger",
     folders: "Projektmapper",
-    foldersHelp: "EasyUE finder alle .uproject i disse mapper (op til 3 niveauer ned), ud over dem du har åbnet i Unreal for nylig.",
+    foldersHelp: "EasyUE viser kun projekter fra disse mapper (op til 3 niveauer ned). Andre steder på disken bliver ikke vist.",
     add: "Tilføj mappe…",
     remove: "Fjern",
     none: "Ingen mapper tilføjet endnu.",
