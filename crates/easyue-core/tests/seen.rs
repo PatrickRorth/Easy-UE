@@ -18,6 +18,7 @@ fn pcgex(cl: u64) -> UpdateInfo {
         latest_cl: cl,
         latest_build: String::new(),
         fab_url: String::new(),
+        installable: true,
     }
 }
 

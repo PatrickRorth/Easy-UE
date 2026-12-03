@@ -36,6 +36,9 @@ pub struct Plugin {
     pub created_by: Option<String>,
     pub path: PathBuf,
     pub target: InstallTarget,
+    /// EasyUE installed or updated this plugin and can undo it.
+    #[serde(default)]
+    pub can_undo: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +71,21 @@ pub struct UpdateInfo {
     pub latest_cl: u64,
     pub latest_build: String,
     pub fab_url: String,
+    /// True only when matched by artifact id: EasyUE can install the update
+    /// into the same folder. Legacy-item matches point to another artifact.
+    #[serde(default)]
+    pub installable: bool,
+}
+
+/// A library plugin that has a Windows build for a given engine version.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallCandidate {
+    pub asset_id: String,
+    pub namespace: String,
+    pub artifact_id: String,
+    pub title: String,
+    pub build_version: String,
 }
 
 /// Lowercase, `/` -> `\`, no trailing `\`. Used for dedupe everywhere.

@@ -81,6 +81,7 @@ pub fn scan_engine_plugins(engine_root: &Path, items: &HashMap<String, ItemInfo>
                 folder_name,
                 path,
                 target: InstallTarget::Engine,
+                can_undo: false,
             }
         })
         .collect();
