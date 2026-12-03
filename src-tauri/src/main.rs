@@ -39,6 +39,7 @@ fn main() {
         .manage(checker::SeenState::load())
         .setup(|app| {
             aumid::register();
+            aumid::ensure_shortcut();
             tray::create(app.handle())?;
             first_run_autostart(app.handle());
             if !std::env::args().any(|a| a == "--hidden") {

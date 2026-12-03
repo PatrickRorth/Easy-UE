@@ -1040,7 +1040,9 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tempfile",
  "tokio",
+ "windows",
  "winreg 0.52.0",
 ]
 
