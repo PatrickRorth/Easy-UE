@@ -264,3 +264,9 @@ Plugins in `Engine\Plugins\Marketplace` are not in the engine manifest and are n
 - How often progress events are sent (as in F3: at most 4 per second).
 - Rounding in the time estimate.
 - The order of files in the swap (suggestion: sorted, `Build.version` last).
+
+## 8. Test bed (user's decision, 2026-12-03)
+- **Install and delete** are tested live on a throwaway **UE 5.6** with only the base parts (about 30 GB). The user said "Ja, test med 5.6".
+- After the install, the user opens Epic Launcher by hand and checks that 5.6 shows as installed and wants no download or verify. EasyUE then deletes 5.6 again, which tests delete.
+- **Update** is covered by automatic tests: fixture manifests and a fake CDN in a temp folder. It is tested live on `F:\UE_5.8` the first time Epic releases a new 5.8 build.
+- **The plugin Epic sync** (Steam, PCGEx) is tested live on 5.8. The user then opens Epic Launcher and checks the versions.
