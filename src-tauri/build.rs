@@ -1,3 +1,18 @@
 fn main() {
-    tauri_build::build()
+    // Listing app commands turns on per-window ACL: each window may call only
+    // the commands its capability allows (auth_capture is epic-login only).
+    tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
+        "list_engines",
+        "list_plugins",
+        "list_projects",
+        "launch_project",
+        "get_settings",
+        "add_project_folder",
+        "remove_project_folder",
+        "auth_status",
+        "start_login",
+        "logout",
+        "auth_capture",
+    ])))
+    .expect("tauri build failed");
 }

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "epic-login",
+  "description": "Epic redirect page may only hand the authorization code to Rust.",
+  "windows": ["epic-login"],
+  "remote": { "urls": ["https://www.epicgames.com/id/api/redirect*"] },
+  "permissions": ["allow-auth-capture"]
+}

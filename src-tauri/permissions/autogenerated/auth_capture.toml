@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-auth-capture"
+description = "Enables the auth_capture command without any pre-configured scope."
+commands.allow = ["auth_capture"]
+
+[[permission]]
+identifier = "deny-auth-capture"
+description = "Denies the auth_capture command without any pre-configured scope."
+commands.deny = ["auth_capture"]

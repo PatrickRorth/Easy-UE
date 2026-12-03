@@ -2,5 +2,18 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open"]
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "allow-list-engines",
+    "allow-list-plugins",
+    "allow-list-projects",
+    "allow-launch-project",
+    "allow-get-settings",
+    "allow-add-project-folder",
+    "allow-remove-project-folder",
+    "allow-auth-status",
+    "allow-start-login",
+    "allow-logout"
+  ]
 }
