@@ -13,6 +13,10 @@ pub struct LauncherEntry {
     pub app_version: String,
     #[serde(default)]
     pub namespace_id: String,
+    #[serde(default)]
+    pub item_id: String,
+    #[serde(default)]
+    pub artifact_id: String,
 }
 
 #[derive(Deserialize)]

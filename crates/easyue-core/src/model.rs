@@ -55,6 +55,21 @@ pub struct Project {
     pub source: ProjectSource,
 }
 
+/// An installed Fab plugin with a newer build available on Fab.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub title: String,
+    pub engine_path: PathBuf,
+    pub artifact_id: String,
+    pub asset_id: String,
+    pub namespace: String,
+    pub installed_cl: u64,
+    pub latest_cl: u64,
+    pub latest_build: String,
+    pub fab_url: String,
+}
+
 /// Lowercase, `/` -> `\`, no trailing `\`. Used for dedupe everywhere.
 pub fn normalize_path(p: &Path) -> String {
     let s = p.to_string_lossy().replace('/', "\\").to_lowercase();

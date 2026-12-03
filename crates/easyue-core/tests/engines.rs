@@ -13,6 +13,8 @@ fn entry(loc: &Path, app: &str, ns: &str, ver: &str) -> LauncherEntry {
         app_name: app.into(),
         app_version: ver.into(),
         namespace_id: ns.into(),
+        item_id: String::new(),
+        artifact_id: String::new(),
     }
 }
 
