@@ -8,3 +8,4 @@ pub mod settings;
 pub mod fab_updates;
 pub mod engine_updates;
 pub mod seen;
+pub mod install_paths;
