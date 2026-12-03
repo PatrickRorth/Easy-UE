@@ -36,3 +36,18 @@ fn maps_fab_asset_fields() {
         }]
     );
 }
+
+#[test]
+fn library_items_from_assets() {
+    let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fab_asset.json")).unwrap();
+    let asset: FabAsset = serde_json::from_str(&raw).unwrap();
+    let items = easyue_epic::library::to_library_items(&to_library_assets(&[asset]));
+    assert_eq!(
+        items,
+        vec![easyue_core::model::LibraryItem {
+            asset_id: "asset-123".into(),
+            title: "ScreenFade Plugin".into(),
+            url: "https://www.fab.com/listings/abc".into(),
+        }]
+    );
+}

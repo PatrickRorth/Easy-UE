@@ -28,6 +28,14 @@ pub fn to_library_assets(items: &[FabAsset]) -> Vec<LibraryAsset> {
         .collect()
 }
 
+/// Slim library view for "nye køb".
+pub fn to_library_items(assets: &[LibraryAsset]) -> Vec<easyue_core::model::LibraryItem> {
+    assets
+        .iter()
+        .map(|a| easyue_core::model::LibraryItem { asset_id: a.asset_id.clone(), title: a.title.clone(), url: a.url.clone() })
+        .collect()
+}
+
 const LIBRARY_URL: &str = "https://www.fab.com/e/accounts";
 const USER_AGENT: &str = "UELauncher/17.0.1-37584233+++Portal+Release-Live Windows/10.0.19043.1.0.64bit";
 /// Guards against a cursor loop on Epic's side (100 items per page).
