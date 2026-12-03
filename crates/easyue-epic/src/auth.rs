@@ -12,9 +12,12 @@ pub struct Session {
     pub(crate) egs: EpicGames,
 }
 
-fn map_err(e: EpicAPIError) -> EpicError {
+/// Epic rejecting the token (error JSON, 400/401) means "log in again";
+/// only transport problems count as network errors.
+pub(crate) fn map_err(e: EpicAPIError) -> EpicError {
     match e {
-        EpicAPIError::InvalidCredentials => EpicError::LoginFailed,
+        EpicAPIError::InvalidCredentials | EpicAPIError::APIError(_) => EpicError::LoginFailed,
+        EpicAPIError::HttpError { status, .. } if status.as_u16() == 400 || status.as_u16() == 401 => EpicError::LoginFailed,
         EpicAPIError::NetworkError(_) => EpicError::Network("ingen forbindelse til Epic".into()),
         EpicAPIError::HttpError { status, .. } => EpicError::Network(format!("Epic svarede {status}")),
         _ => EpicError::Network("uventet svar fra Epic".into()),
@@ -64,4 +67,17 @@ pub fn extract_code(page_text: &str) -> Option<String> {
     }
     let bare = text.trim_matches('"');
     (bare.len() == 32 && bare.chars().all(|c| c.is_ascii_hexdigit())).then(|| bare.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejected_token_is_login_failed_not_network() {
+        assert!(matches!(map_err(EpicAPIError::APIError("errors.com.epicgames.account.auth_token.invalid_refresh_token".into())), EpicError::LoginFailed));
+        assert!(matches!(map_err(EpicAPIError::HttpError { status: reqwest::StatusCode::BAD_REQUEST, body: String::new() }), EpicError::LoginFailed));
+        assert!(matches!(map_err(EpicAPIError::HttpError { status: reqwest::StatusCode::UNAUTHORIZED, body: String::new() }), EpicError::LoginFailed));
+        assert!(matches!(map_err(EpicAPIError::Server), EpicError::Network(_)));
+    }
 }

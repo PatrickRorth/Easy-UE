@@ -27,6 +27,13 @@ pub enum UpdateCheck {
 }
 
 pub async fn check_updates(session: &mut Session, paths: &EpicPaths) -> UpdateCheck {
+    // Refreshes the access token when it is close to expiry (rotates the
+    // refresh token too; the caller persists saved_json() afterwards).
+    match session.egs.try_login().await {
+        Ok(true) => {}
+        Ok(false) => return UpdateCheck::Failed(EpicError::LoginFailed.to_string()),
+        Err(e) => return UpdateCheck::Failed(auth::map_err(e).to_string()),
+    }
     let installed = read_launcher_installed(&paths.launcher_installed);
     match library::fetch_library(session).await {
         Ok(lib) => UpdateCheck::Ok(find_updates(&installed, &lib)),

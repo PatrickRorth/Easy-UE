@@ -70,8 +70,13 @@ pub async fn start_login(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn logout(app: AppHandle) -> Result<(), String> {
+    // Clear under the lock: a running check_updates holds it and saves tokens
+    // before releasing, so clearing first would let that save resurrect them.
+    let state = app.state::<AuthState>();
+    let mut guard = state.0.lock().await;
+    *guard = None;
     token_store::clear();
-    set_session(&app, None).await;
+    let _ = app.emit("auth-changed", status_of(&guard));
     Ok(())
 }
 
