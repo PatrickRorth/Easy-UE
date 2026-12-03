@@ -129,7 +129,7 @@ A interrupted run is marked `bIsIncompleteInstall`. A does the same, and also ke
 
 ### 5.3 Optional parts (install tags)
 - **Own reader:** a minimal binary-manifest reader in `easyue-core` returns `filename → tags` (header, zlib, skip meta and chunk list, file list). It is tested on a fixture built from a real manifest.
-- **Chosen parts of an existing engine:** a tag counts as chosen when at least 95% of the files that carry only that tag are on disk. This is read once per engine and stored in EasyUE's list.
+- **Chosen parts of an existing engine:** a tag counts as chosen when at least 50% of the files that carry only that tag are on disk (pkt. 6.1.9). This is read once per engine and stored in EasyUE's list.
 - **Update:** keeps the same set of tags.
 - **Install:** checkboxes with Danish labels and sizes. Defaults are the same as the user's newest engine.
 
@@ -155,7 +155,7 @@ A interrupted run is marked `bIsIncompleteInstall`. A does the same, and also ke
    - Epic Launcher closed.
    - Logged in.
    - Free space ≥ (size of the files to download + the files they replace) × 1.1.
-2. **Fetch manifest:** `try_list_assets`, then `try_asset_manifest` (Windows, Live, ue, item id, app), then the raw bytes. Write to `.egstore\Pending\<guid>.manifest`. Set `bIsIncompleteInstall: true` in the `.item`.
+2. **Fetch manifest:** `try_list_assets`, then `try_asset_manifest` (Windows, Live, ue, item id, app), then the raw bytes. These are kept in `.easyue\` until the swap. Pending and `bIsIncompleteInstall` follow pkt. 6.1.6.
 3. **Diff (old manifest from `.egstore`):**
    - **Changed:** the file is in the new manifest, matches the chosen tags, and has a different SHA1 than in the old one (or is missing on disk).
    - **Removed:** the file is in the old manifest and matches the tags, but is not in the new one.
@@ -245,6 +245,19 @@ Plugins in `Engine\Plugins\Marketplace` are not in the engine manifest and are n
 3. Epic Launcher must be closed for every action that writes to Epic's files. It rewrites the files itself while running.
 4. A `.item` for a new engine gets `InstallComponents: []` and `InstallTags` = the chosen tags. The GUID→part mapping is unknown, and Epic reads the tags from the manifest.
 5. Prerequisites run only when the user clicks.
+6. **Epic marks during update:**
+   - The Pending manifest and `bIsIncompleteInstall: true` are written only when the swap starts (step 5), not before the download. While EasyUE is still downloading, Epic sees an untouched engine.
+   - On rollback (error, cancel or crash recovery in `moving`), `bIsIncompleteInstall` is set back to `false` and the Pending manifest is deleted. Epic then sees the old version, complete.
+   - `bps` keeps only EasyUE's own files, so a resume works. It is deleted after commit.
+7. **`InstallComponents` for a new engine:** if the chosen parts are the same as the template engine's, its GUIDs are copied. If they differ, the list is left empty.
+   - Plan task 1 checks on the first real install that Epic Launcher does not want to download more.
+   - If it does, install is limited to the template engine's parts and components are always copied.
+8. **If plan task 1 shows that the manifest from Epic is not byte-identical, or is JSON:** the diff still works, because it uses the parsed file list (SHA1 per file), not the raw bytes. The `.egstore` copy is written as the bytes Epic serves, since that is what Epic writes too. The tag reader learns JSON (`InstallTags` per file) only if the spike shows JSON.
+9. **Tags on update:**
+   - A file is downloaded if it has no tags, or one of its tags is already chosen.
+   - Tags that are new in the build are off by default, and the update card says "Ny valgfri del: X (Y GB), ikke installeret".
+   - A tag counts as chosen at ≥ 50% of its files on disk (instead of 95%), so a partly present part is kept up to date.
+10. **One-time plugin sync, when it can't run** (not logged in, or Epic open): it is skipped silently and tried again at the next start or check. Settings shows "Venter på synkronisering med Epic (luk Epic Games Launcher)". It never blocks startup.
 
 ## 7. Left to the builder
 - The exact layout of the progress card and dialogs within design A.
