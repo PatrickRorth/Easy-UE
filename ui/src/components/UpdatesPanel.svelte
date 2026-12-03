@@ -4,7 +4,7 @@
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
   import InstallDialog from "./InstallDialog.svelte";
-  import { buildLabel, doCancel, doUndo, doUpdate, engineLabel, epic, isRunning, jobRunning, jobs, runCheck } from "../lib/updates.svelte";
+  import { buildLabel, doCancel, doUndo, doUpdate, engineLabel, epic, isRunning, jobRunning, jobs, pendingPlugins, runCheck } from "../lib/updates.svelte";
 
   let installAsset = $state<string | null>(null);
   const job = $derived(jobs.install);
@@ -13,6 +13,7 @@
     job.kind === "running" && job.enginePath.toLowerCase() === enginePath.toLowerCase() && job.folder.toLowerCase() === folder.toLowerCase();
 
   let { view }: { view: CheckView } = $props();
+  const plugins = $derived(pendingPlugins(view));
 
   const engineName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? p;
   const status = $derived(epic.check.status);
@@ -28,7 +29,7 @@
 
 <div class="panel" role="dialog">
   <div class="body">
-    {#if !view.engines.length && !view.newEngines.length && !view.plugins.length && !view.newPurchases.length && !jobs.easyueInstalled.length}
+    {#if !view.engines.length && !view.newEngines.length && !plugins.length && !view.newPurchases.length && !jobs.easyueInstalled.length}
       <p class="muted nothing">{t.updates.nothing}</p>
     {/if}
     {#if view.engines.length || view.newEngines.length}
@@ -53,10 +54,10 @@
       </ul>
     {/if}
 
-    {#if view.plugins.length}
+    {#if plugins.length}
       <h3>{t.updates.plugins}</h3>
       <ul>
-        {#each view.plugins as u (u.enginePath + u.artifactId)}
+        {#each plugins as u (u.enginePath + u.artifactId)}
           <li>
             <div class="info">
               <div class="title">{u.title}</div>
@@ -75,7 +76,7 @@
       </ul>
     {/if}
 
-    {#if job.kind === "running" && !view.plugins.some((u) => isActive(u.enginePath, u.artifactId))}
+    {#if job.kind === "running" && !plugins.some((u) => isActive(u.enginePath, u.artifactId))}
       <h3>{job.title}</h3>
       <ul>
         <li>
