@@ -119,3 +119,19 @@ fn overlay_sets_title_version_and_undo() {
     overlay_plugins(&mut other, Path::new("F:\\UE_5.7"), &own);
     assert!(!other[0].can_undo);
 }
+
+#[test]
+fn save_is_atomic_and_broken_file_is_kept() {
+    // Review I7.
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("installed.json");
+    let mut list = InstalledList::default();
+    list.upsert(entry("F:/UE_5.8", "A", "5.8.0-1+++UE5"));
+    list.save(&p).unwrap();
+    list.save(&p).unwrap();
+    let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, vec!["installed.json"], "no temp files left");
+    std::fs::write(&p, "{broken").unwrap();
+    assert_eq!(InstalledList::load(&p), InstalledList::default());
+    assert_eq!(std::fs::read_to_string(dir.path().join("installed.json.bad")).unwrap(), "{broken");
+}

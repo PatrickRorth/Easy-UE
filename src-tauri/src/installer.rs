@@ -6,7 +6,7 @@ use crate::auth::AuthState;
 use crate::commands::engines_now;
 use crate::{checker, procs, texts, token_store};
 use easyue_core::engines::read_launcher_installed;
-use easyue_core::fab_updates::install_candidates;
+use easyue_core::fab_updates::{changelist, install_candidates};
 use easyue_core::installed::{self, effective_entries, plugin_dir, InstalledEntry, InstalledList};
 use easyue_core::model::{normalize_path, Engine, EngineSource, InstallCandidate};
 use easyue_core::paths::EpicPaths;
@@ -157,6 +157,7 @@ async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicB
     if t.is_update && !folder.eq_ignore_ascii_case(&t.artifact_id) {
         return Err(texts::INSTALL_FOLDER_MISMATCH.into());
     }
+    fresh_target_free(t.is_update, plugin_dir(&engine.path, &folder).exists())?;
     let (build_mm, engine_mm) = (major_minor(&prepared.build_version), major_minor(&engine.version));
     if build_mm != engine_mm {
         return Err(texts::install_wrong_engine(&build_mm, &engine_mm));
@@ -225,6 +226,19 @@ async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicB
     Ok(prepared.build_version)
 }
 
+/// False when the installed build is already the update's build (a stale click).
+fn update_still_needed(latest_cl: u64, installed: Option<&str>) -> bool {
+    latest_cl > installed.and_then(changelist).unwrap_or(0)
+}
+
+/// A fresh install never replaces an existing folder (its undo would delete it).
+fn fresh_target_free(is_update: bool, exists: bool) -> Result<(), String> {
+    if !is_update && exists {
+        return Err(texts::INSTALL_FOLDER_EXISTS.into());
+    }
+    Ok(())
+}
+
 /// The installed build for (engine, artifact) from LauncherInstalled + own list.
 fn installed_build(engine: &Path, artifact_id: &str) -> Option<String> {
     let launcher = read_launcher_installed(&EpicPaths::system().launcher_installed);
@@ -248,6 +262,9 @@ pub async fn update_plugin(app: AppHandle, engine_path: String, artifact_id: Str
         return Err(texts::INSTALL_NOT_INSTALLABLE.into());
     }
     let previous_build = installed_build(Path::new(&engine_path), &artifact_id);
+    if !update_still_needed(u.latest_cl, previous_build.as_deref()) {
+        return Err(texts::INSTALL_ALREADY_CURRENT.into());
+    }
     let target = Target {
         artifact_id: u.artifact_id,
         asset_id: u.asset_id,
@@ -371,6 +388,22 @@ mod tests {
         assert_eq!(map_download(&DownloadError::HashMismatch("a.dll".into()), e), texts::INSTALL_HASH_BAD);
         assert_eq!(map_download(&DownloadError::Epic(EpicError::LoginFailed), e), texts::INSTALL_NOT_LOGGED_IN);
         assert_eq!(map_download(&DownloadError::Cancelled, e), texts::INSTALL_CANCELLED);
+    }
+
+    #[test]
+    fn stale_update_click_is_refused() {
+        // Review I4: the panel may still show an update that is installed now.
+        assert!(update_still_needed(61091793, Some("5.8.0-55836734+++UE5")));
+        assert!(!update_still_needed(61091793, Some("5.8.0-61091793+++UE5")));
+        assert!(update_still_needed(5, None));
+    }
+
+    #[test]
+    fn fresh_install_never_overwrites_a_folder() {
+        // Review I5.
+        assert!(fresh_target_free(false, false).is_ok());
+        assert_eq!(fresh_target_free(false, true).unwrap_err(), texts::INSTALL_FOLDER_EXISTS);
+        assert!(fresh_target_free(true, true).is_ok());
     }
 
     #[test]

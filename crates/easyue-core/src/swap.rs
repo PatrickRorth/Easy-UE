@@ -97,7 +97,13 @@ struct Journal {
     entry: Option<InstalledEntry>,
     #[serde(default)]
     staging: Option<PathBuf>,
+    /// Undo only: "moving" (roll back on recovery) or "committed" (the
+    /// folders are final; recovery applies `entry`, or removes it when None).
+    #[serde(default)]
+    phase: Option<String>,
 }
+
+const COMMITTED: &str = "committed";
 
 fn write_journal(engine: &Path, j: &Journal) -> Result<(), SwapError> {
     std::fs::create_dir_all(work_dir(engine)).map_err(err("journal"))?;
@@ -146,7 +152,7 @@ pub fn commit_install(
     }
     entry.has_backup = true;
 
-    write_journal(engine, &Journal { kind: Kind::Install, folder: folder.clone(), entry: Some(entry.clone()), staging: Some(staging.to_path_buf()) })?;
+    write_journal(engine, &Journal { kind: Kind::Install, folder: folder.clone(), entry: Some(entry.clone()), staging: Some(staging.to_path_buf()), phase: None })?;
 
     let result = (|| {
         remove_dir(&prev);
@@ -182,9 +188,10 @@ pub fn commit_install(
     }
     remove_dir(&prev);
     list.upsert(entry);
-    let saved = list.save(list_path).map_err(err("list"));
+    // On a failed save the journal stays: recover() records the entry later.
+    list.save(list_path).map_err(err("list"))?;
     clear_journal(engine);
-    saved
+    Ok(())
 }
 
 /// Rolls back the last install or update of `folder`.
@@ -195,15 +202,28 @@ pub fn undo(fs: &dyn Fs, engine: &Path, folder: &str, list: &mut InstalledList, 
     let target = plugin_dir(engine, folder);
     let backup = backup_dir(engine, folder);
     let tmp = undo_tmp_dir(engine, folder);
+    let after: Option<InstalledEntry> = old.previous_build_version.as_ref().map(|prev_build| InstalledEntry {
+        build_version: prev_build.clone(),
+        previous_build_version: None,
+        has_backup: false,
+        ..old.clone()
+    });
+    let journal = |phase: &str| Journal {
+        kind: Kind::Undo,
+        folder: folder.to_string(),
+        entry: after.clone(),
+        staging: None,
+        phase: Some(phase.to_string()),
+    };
 
-    write_journal(engine, &Journal { kind: Kind::Undo, folder: folder.to_string(), entry: None, staging: None })?;
+    write_journal(engine, &journal("moving"))?;
     let result = (|| {
         remove_dir(&tmp);
         if target.exists() {
             ensure_parent(&tmp)?;
             fs.rename(&target, &tmp).map_err(err("undo-tmp"))?;
         }
-        if old.previous_build_version.is_some() {
+        if after.is_some() {
             if let Err(e) = fs.rename(&backup, &target) {
                 if tmp.exists() {
                     let _ = std::fs::rename(&tmp, &target);
@@ -218,21 +238,20 @@ pub fn undo(fs: &dyn Fs, engine: &Path, folder: &str, list: &mut InstalledList, 
         return Err(e);
     }
 
-    let mut new_list = list.clone();
-    match &old.previous_build_version {
-        Some(prev_build) => new_list.upsert(InstalledEntry {
-            build_version: prev_build.clone(),
-            previous_build_version: None,
-            has_backup: false,
-            ..old.clone()
-        }),
-        None => new_list.remove(engine, folder),
-    }
-    *list = new_list;
-    let saved = list.save(list_path).map_err(err("list"));
+    // The folders are final from here; recover() finishes the rest.
+    write_journal(engine, &journal(COMMITTED))?;
+    apply_undo(list, engine, folder, after);
+    list.save(list_path).map_err(err("list"))?;
     remove_dir(&tmp);
     clear_journal(engine);
-    saved
+    Ok(())
+}
+
+fn apply_undo(list: &mut InstalledList, engine: &Path, folder: &str, after: Option<InstalledEntry>) {
+    match after {
+        Some(e) => list.upsert(e),
+        None => list.remove(engine, folder),
+    }
 }
 
 /// Finishes or rolls back a swap cut off by a crash, and removes leftover
@@ -267,13 +286,22 @@ pub fn recover(engine: &Path, list: &mut InstalledList, list_path: &Path) -> Vec
             }
             Kind::Undo => {
                 let tmp = undo_tmp_dir(engine, &j.folder);
-                if !target.exists() && tmp.exists() {
-                    let _ = ensure_parent(&target);
-                    let _ = std::fs::rename(&tmp, &target);
-                    acts.push(format!("{}: fortryd rullet tilbage", j.folder));
-                } else {
+                if j.phase.as_deref() == Some(COMMITTED) {
+                    apply_undo(list, engine, &j.folder, j.entry);
+                    let _ = list.save(list_path);
                     remove_dir(&tmp);
-                    acts.push(format!("{}: fortryd ryddet op", j.folder));
+                    acts.push(format!("{}: fortryd gjort færdig", j.folder));
+                } else if tmp.exists() {
+                    // Roll back: the backup may already be in place.
+                    if target.exists() && !backup.exists() {
+                        let _ = ensure_parent(&backup);
+                        let _ = std::fs::rename(&target, &backup);
+                    }
+                    if !target.exists() {
+                        let _ = ensure_parent(&target);
+                        let _ = std::fs::rename(&tmp, &target);
+                    }
+                    acts.push(format!("{}: fortryd rullet tilbage", j.folder));
                 }
             }
         }

@@ -223,15 +223,71 @@ fn recover_undo_restores_undo_tmp_when_plugin_missing() {
     assert!(!journal_path(&s.engine).exists());
 }
 
+fn write_undo_journal(engine: &Path, phase: &str, after: Option<&InstalledEntry>) {
+    let j = serde_json::json!({ "kind": "undo", "folder": F, "entry": after, "phase": phase });
+    fs::create_dir_all(work_dir(engine)).unwrap();
+    fs::write(journal_path(engine), j.to_string()).unwrap();
+}
+
 #[test]
-fn recover_undo_deletes_undo_tmp_when_plugin_present() {
+fn recover_committed_undo_finishes_list_and_deletes_tmp() {
+    // Review I1/I2: crash after the renames of an update-undo.
     let mut s = setup();
+    s.list.upsert(InstalledEntry { has_backup: true, ..entry(&s.engine, "5.8.0-2", Some("5.8.0-1")) });
     mk_plugin(&plugin_dir(&s.engine, F), "v1");
     mk_plugin(&undo_tmp_dir(&s.engine, F), "v2");
-    write_journal(&s.engine, "undo", None);
+    let after = entry(&s.engine, "5.8.0-1", None);
+    write_undo_journal(&s.engine, "committed", Some(&after));
     recover(&s.engine, &mut s.list, &s.list_path);
     assert_eq!(marker(&plugin_dir(&s.engine, F)).as_deref(), Some("v1"));
     assert!(!undo_tmp_dir(&s.engine, F).exists());
+    let e = s.list.get(&s.engine, F).unwrap();
+    assert_eq!(e.build_version, "5.8.0-1");
+    assert!(!e.has_backup);
+    assert_eq!(InstalledList::load(&s.list_path), s.list);
+}
+
+#[test]
+fn recover_committed_fresh_undo_never_restores_half_deleted_tmp() {
+    // Review I1: killed while deleting undo-tmp of a fresh-install undo.
+    let mut s = setup();
+    s.list.upsert(InstalledEntry { has_backup: true, ..entry(&s.engine, "5.8.0-2", None) });
+    mk_plugin(&undo_tmp_dir(&s.engine, F), "half");
+    write_undo_journal(&s.engine, "committed", None);
+    recover(&s.engine, &mut s.list, &s.list_path);
+    assert!(!plugin_dir(&s.engine, F).exists(), "half plugin must not come back");
+    assert!(!undo_tmp_dir(&s.engine, F).exists());
+    assert!(s.list.get(&s.engine, F).is_none());
+}
+
+#[test]
+fn recover_uncommitted_undo_rolls_back_both_folders() {
+    // Review I2: crash after backup -> target, before the list was saved.
+    let mut s = setup();
+    s.list.upsert(InstalledEntry { has_backup: true, ..entry(&s.engine, "5.8.0-2", Some("5.8.0-1")) });
+    mk_plugin(&plugin_dir(&s.engine, F), "v1");
+    mk_plugin(&undo_tmp_dir(&s.engine, F), "v2");
+    write_undo_journal(&s.engine, "moving", Some(&entry(&s.engine, "5.8.0-1", None)));
+    recover(&s.engine, &mut s.list, &s.list_path);
+    assert_eq!(marker(&plugin_dir(&s.engine, F)).as_deref(), Some("v2"));
+    assert_eq!(marker(&backup_dir(&s.engine, F)).as_deref(), Some("v1"));
+    assert!(s.list.get(&s.engine, F).unwrap().has_backup, "list still matches the folders");
+}
+
+#[test]
+fn failed_list_save_keeps_journal_for_recovery() {
+    // Review I6: swap succeeded, saving installed.json failed.
+    let mut s = setup();
+    let bad_path = s.engine.join("is_a_dir");
+    fs::create_dir_all(&bad_path).unwrap();
+    let st = staging(&s.engine, "v2");
+    let r = commit_install(&RealFs, &s.engine, &st, entry(&s.engine, "5.8.0-2", None), &mut s.list, &bad_path);
+    assert!(r.is_err());
+    assert_eq!(marker(&plugin_dir(&s.engine, F)).as_deref(), Some("v2"));
+    assert!(journal_path(&s.engine).exists(), "journal kept");
+    let mut list = InstalledList::default();
+    recover(&s.engine, &mut list, &s.list_path);
+    assert_eq!(list.get(&s.engine, F).unwrap().build_version, "5.8.0-2");
 }
 
 #[test]

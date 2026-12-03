@@ -111,20 +111,37 @@ pub(crate) fn chunk_uses(files: &[Vec<String>]) -> HashMap<String, usize> {
     m
 }
 
-/// Joins (guid, offset, size) ranges. None when a chunk is missing or a range
-/// falls outside its chunk.
-pub(crate) fn assemble(parts: &[(String, u32, u32)], chunks: &HashMap<String, Vec<u8>>) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    for (g, off, size) in parts {
-        let c = chunks.get(g)?;
-        let (o, s) = (*off as usize, *size as usize);
-        out.extend_from_slice(c.get(o..o.checked_add(s)?)?);
-    }
-    Some(out)
+/// Appends `chunk[off..off+size]` to `out` and the hash. Ok(false) when
+/// the range falls outside the chunk.
+pub(crate) fn write_part(out: &mut impl std::io::Write, h: &mut Sha1, chunk: &[u8], off: u32, size: u32) -> std::io::Result<bool> {
+    let (o, n) = (off as usize, size as usize);
+    let Some(slice) = o.checked_add(n).and_then(|e| chunk.get(o..e)) else { return Ok(false) };
+    out.write_all(slice)?;
+    h.update(slice);
+    Ok(true)
 }
 
+/// Up to `limit` distinct chunk guids, from part `from` on, that are not cached.
+pub(crate) fn next_batch(parts: &[String], from: usize, cached: impl Fn(&str) -> bool, limit: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for g in parts.iter().skip(from) {
+        if out.len() >= limit {
+            break;
+        }
+        if !cached(g) && !out.contains(g) {
+            out.push(g.clone());
+        }
+    }
+    out
+}
+
+pub(crate) fn hex(h: Sha1) -> String {
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[cfg(test)]
 pub(crate) fn sha1_hex(data: &[u8]) -> String {
-    Sha1::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+    hex(Sha1::new_with_prefix(data))
 }
 
 /// Every download ends here: on error the staging folder is removed.
@@ -192,49 +209,57 @@ async fn run(p: &PreparedDownload, staging: &Path, cancel: &AtomicBool, on_progr
     let mut cache: HashMap<String, Vec<u8>> = HashMap::new();
     std::fs::create_dir_all(staging)?;
 
+    // Parts are written straight to the file and hashed on the way; a chunk
+    // is dropped as soon as no later part needs it. A bad hash fails the job,
+    // and `finish` removes staging (it is never inside the engine).
     for (planned, f) in p.layout.files.iter().zip(&ordered) {
-        let mut missing: Vec<(String, String)> = Vec::new();
-        for part in &f.file_chunk_parts {
-            if !cache.contains_key(&part.guid) && !missing.iter().any(|(g, _)| g == &part.guid) {
-                let link = part.link.as_ref().ok_or_else(|| DownloadError::Network("manifest uden chunk-adresse".into()))?;
-                missing.push((part.guid.clone(), link.to_string()));
-            }
-        }
-        for batch in missing.chunks(PARALLEL) {
-            if cancel.load(Ordering::SeqCst) {
-                return Err(DownloadError::Cancelled);
-            }
-            let mut set = tokio::task::JoinSet::new();
-            for (g, link) in batch {
-                let (client, urls, g) = (client.clone(), candidate_urls(link, &p.bases), g.clone());
-                set.spawn(async move { (g, fetch_chunk(&client, &urls).await) });
-            }
-            while let Some(joined) = set.join_next().await {
-                let (g, r) = joined.map_err(|_| DownloadError::Network("download-opgave stoppede".into()))?;
-                let (data, len) = r?;
-                done += len;
-                cache.insert(g, data);
-                on_progress(Progress { done_bytes: done.min(total), total_bytes: total });
-            }
-        }
-        let parts: Vec<(String, u32, u32)> =
-            f.file_chunk_parts.iter().map(|c| (c.guid.clone(), c.offset as u32, c.size as u32)).collect();
-        let data = assemble(&parts, &cache).ok_or_else(|| DownloadError::HashMismatch(f.filename.clone()))?;
-        if !sha1_hex(&data).eq_ignore_ascii_case(&f.file_hash) {
-            return Err(DownloadError::HashMismatch(f.filename.clone()));
-        }
         let dest = staging.join(&planned.rel);
         if let Some(d) = dest.parent() {
             std::fs::create_dir_all(d)?;
         }
-        std::fs::write(&dest, &data)?;
-        for c in &f.file_chunk_parts {
-            if let Some(n) = uses.get_mut(&c.guid) {
-                *n -= 1;
-                if *n == 0 {
-                    cache.remove(&c.guid);
+        let mut file = std::io::BufWriter::new(std::fs::File::create(&dest)?);
+        let mut h = Sha1::new();
+        let guids: Vec<String> = f.file_chunk_parts.iter().map(|c| c.guid.clone()).collect();
+        for (i, part) in f.file_chunk_parts.iter().enumerate() {
+            if !cache.contains_key(&part.guid) {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(DownloadError::Cancelled);
+                }
+                let batch = next_batch(&guids, i, |g| cache.contains_key(g), PARALLEL);
+                let mut set = tokio::task::JoinSet::new();
+                for g in batch {
+                    let link = f
+                        .file_chunk_parts
+                        .iter()
+                        .find(|c| c.guid == g)
+                        .and_then(|c| c.link.as_ref())
+                        .ok_or_else(|| DownloadError::Network("manifest uden chunk-adresse".into()))?;
+                    let (client, urls) = (client.clone(), candidate_urls(link.as_str(), &p.bases));
+                    set.spawn(async move { (g, fetch_chunk(&client, &urls).await) });
+                }
+                while let Some(joined) = set.join_next().await {
+                    let (g, r) = joined.map_err(|_| DownloadError::Network("download-opgave stoppede".into()))?;
+                    let (data, len) = r?;
+                    done += len;
+                    cache.insert(g, data);
+                    on_progress(Progress { done_bytes: done.min(total), total_bytes: total });
                 }
             }
+            let chunk = &cache[&part.guid];
+            if !write_part(&mut file, &mut h, chunk, part.offset as u32, part.size as u32)? {
+                return Err(DownloadError::HashMismatch(f.filename.clone()));
+            }
+            if let Some(n) = uses.get_mut(&part.guid) {
+                *n -= 1;
+                if *n == 0 {
+                    cache.remove(&part.guid);
+                }
+            }
+        }
+        std::io::Write::flush(&mut file)?;
+        drop(file);
+        if !hex(h).eq_ignore_ascii_case(&f.file_hash) {
+            return Err(DownloadError::HashMismatch(f.filename.clone()));
         }
     }
     Ok(())
@@ -252,11 +277,25 @@ mod tests {
     }
 
     #[test]
-    fn assemble_concatenates_ranges() {
-        let chunks = HashMap::from([("a".to_string(), b"hello".to_vec()), ("b".to_string(), b"world".to_vec())]);
-        assert_eq!(assemble(&[("a".into(), 1, 3), ("b".into(), 0, 2)], &chunks).unwrap(), b"ellwo");
-        assert!(assemble(&[("a".into(), 4, 3)], &chunks).is_none());
-        assert!(assemble(&[("x".into(), 0, 1)], &chunks).is_none());
+    fn write_part_streams_ranges_and_hashes() {
+        // Review I3: parts go straight to the file; no whole-file buffer.
+        let mut out = Vec::new();
+        let mut h = Sha1::new();
+        assert!(write_part(&mut out, &mut h, b"hello", 1, 3).unwrap());
+        assert!(write_part(&mut out, &mut h, b"world", 0, 2).unwrap());
+        assert_eq!(out, b"ellwo");
+        assert_eq!(hex(h), sha1_hex(b"ellwo"));
+        assert!(!write_part(&mut out, &mut Sha1::new(), b"hello", 4, 3).unwrap(), "range outside chunk");
+    }
+
+    #[test]
+    fn next_batch_takes_few_distinct_missing_chunks_in_order() {
+        // Review I3: only a few chunks are fetched (and held) at a time.
+        let parts: Vec<String> = ["a", "b", "a", "c", "d", "e"].iter().map(|s| s.to_string()).collect();
+        let cached = |g: &str| g == "b";
+        assert_eq!(next_batch(&parts, 0, cached, 2), vec!["a", "c"]);
+        assert_eq!(next_batch(&parts, 4, cached, 4), vec!["d", "e"]);
+        assert!(next_batch(&parts, 6, cached, 4).is_empty());
     }
 
     #[test]

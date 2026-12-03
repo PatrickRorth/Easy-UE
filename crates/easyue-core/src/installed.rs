@@ -48,17 +48,36 @@ fn same(e: &InstalledEntry, engine: &Path, folder: &str) -> bool {
 }
 
 impl InstalledList {
-    /// Missing or broken file gives an empty list.
+    /// Missing file gives an empty list. A broken file is kept as
+    /// `<name>.bad` (so a later save cannot erase it) and gives an empty list.
     pub fn load(path: &Path) -> Self {
-        read_json(path).unwrap_or_default()
+        match read_json(path) {
+            Some(l) => l,
+            None => {
+                if path.is_file() {
+                    let mut bad = path.as_os_str().to_owned();
+                    bad.push(".bad");
+                    let _ = std::fs::copy(path, PathBuf::from(bad));
+                }
+                Self::default()
+            }
+        }
     }
 
+    /// Writes a temp file and renames it into place, so a crash never
+    /// leaves a half-written list.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let json = serde_json::to_string_pretty(self).map_err(io::Error::other)?;
-        std::fs::write(path, json)
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        std::fs::write(&tmp, json)?;
+        std::fs::rename(&tmp, path).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
     }
 
     pub fn get(&self, engine: &Path, folder: &str) -> Option<&InstalledEntry> {
