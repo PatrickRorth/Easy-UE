@@ -196,3 +196,24 @@ pub fn backup_epic(files: &[&Path], root: &Path, keep: usize) -> io::Result<Path
     }
     Ok(dir)
 }
+
+/// Removes an engine's `.item`, every plugin `.item` hosted by it and all
+/// `.dat` entries at or under it (backup first). Returns the `.dat` count.
+pub fn remove_engine_records(paths: &crate::paths::EpicPaths, engine: &Path) -> io::Result<usize> {
+    let items = list_items(&paths.manifests_dir);
+    let mut doomed: Vec<&ItemFile> = Vec::new();
+    if let Some(e) = engine_item(&items, engine) {
+        doomed.extend(plugin_items(&items, &e.guid()));
+        doomed.push(e);
+    }
+    let mut files: Vec<&Path> = vec![&paths.launcher_installed];
+    files.extend(doomed.iter().map(|i| i.path.as_path()));
+    backup_epic(&files, &paths.epic_backup, EPIC_BACKUP_KEEP)?;
+    for i in doomed {
+        std::fs::remove_file(&i.path)?;
+    }
+    let mut dat = read_json_value(&paths.launcher_installed)?;
+    let n = dat_remove_under(&mut dat, engine);
+    write_epic_json(&paths.launcher_installed, &dat)?;
+    Ok(n)
+}

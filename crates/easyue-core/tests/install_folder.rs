@@ -120,3 +120,40 @@ fn delete_accepts_half_install() {
     assert!(delete_target_ok(&eng, &[], Some("installing")).is_ok());
     assert!(delete_target_ok(&eng, &[], Some("installed")).is_err(), "installed engines need the .dat proof");
 }
+
+#[test]
+fn delete_tree_removes_files_and_reports_bytes() {
+    let d = tempdir().unwrap();
+    let root = d.path().join("UE_5.6");
+    std::fs::create_dir_all(root.join("Engine/Binaries")).unwrap();
+    std::fs::write(root.join("Engine/Binaries/a.dll"), vec![0u8; 100]).unwrap();
+    std::fs::write(root.join("b.txt"), vec![0u8; 20]).unwrap();
+    let ro = root.join("ro.txt");
+    std::fs::write(&ro, "x").unwrap();
+    let mut perm = std::fs::metadata(&ro).unwrap().permissions();
+    perm.set_readonly(true);
+    std::fs::set_permissions(&ro, perm).unwrap();
+    assert_eq!(tree_size(&root), 121);
+    let mut seen = 0u64;
+    delete_tree(&root, |b| seen += b).unwrap();
+    assert_eq!(seen, 121);
+    assert!(!root.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn delete_never_follows_junction() {
+    let d = tempdir().unwrap();
+    let outside = d.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.txt"), "precious").unwrap();
+    let root = d.path().join("UE_5.6");
+    std::fs::create_dir_all(&root).unwrap();
+    let link = root.join("link");
+    let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&link).arg(&outside).output().unwrap().status.success();
+    assert!(ok, "mklink /J failed");
+    assert_eq!(tree_size(&root), 0, "size never counts through a junction");
+    delete_tree(&root, |_| {}).unwrap();
+    assert!(!root.exists());
+    assert_eq!(std::fs::read_to_string(outside.join("keep.txt")).unwrap(), "precious");
+}

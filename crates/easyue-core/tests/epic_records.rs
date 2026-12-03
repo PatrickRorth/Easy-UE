@@ -151,3 +151,34 @@ fn real_epic_files_roundtrip_byte_identical() {
         assert_eq!(to_epic_string(&v), raw, "{}", f.display());
     }
 }
+
+#[test]
+fn remove_engine_records_removes_engine_and_plugin_items() {
+    let d = tempdir().unwrap();
+    let items = d.path().join("Manifests");
+    std::fs::create_dir_all(&items).unwrap();
+    let paths = easyue_core::paths::EpicPaths {
+        launcher_installed: d.path().join("LauncherInstalled.dat"),
+        manifests_dir: items.clone(),
+        ue_local_app_data: d.path().join("ue"),
+        epic_backup: d.path().join("backup"),
+    };
+    write_item(&items, "E56", json!({"InstallLocation": "F:\\UE_5.6", "AppName": "UE_5.6", "HostInstallationGuid": ""}));
+    write_item(&items, "P1", json!({"InstallLocation": "F:\\UE_5.6", "AppName": "A", "HostInstallationGuid": "E56"}));
+    write_item(&items, "P2", json!({"InstallLocation": "F:\\UE_5.6", "AppName": "B", "HostInstallationGuid": "E56"}));
+    write_item(&items, "E58", json!({"InstallLocation": "F:\\UE_5.8", "AppName": "UE_5.8", "HostInstallationGuid": ""}));
+    write_item(&items, "P3", json!({"InstallLocation": "F:\\UE_5.8", "AppName": "C", "HostInstallationGuid": "E58"}));
+    write_epic_json(&paths.launcher_installed, &json!({"InstallationList": [
+        {"InstallLocation": "F:\\UE_5.6", "AppName": "UE_5.6"},
+        {"InstallLocation": "F:\\UE_5.6", "AppName": "A"},
+        {"InstallLocation": "F:\\UE_5.8", "AppName": "UE_5.8"},
+        {"InstallLocation": "F:\\UE_5.8", "AppName": "C"},
+        {"InstallLocation": "D:\\Games\\Fortnite", "AppName": "Fortnite"}
+    ]})).unwrap();
+    assert_eq!(remove_engine_records(&paths, Path::new(r"F:\UE_5.6")).unwrap(), 2);
+    let left: Vec<String> = list_items(&items).iter().map(|i| i.guid()).collect();
+    assert_eq!(left, ["E58", "P3"]);
+    let dat = read_json_value(&paths.launcher_installed).unwrap();
+    assert_eq!(list(&dat).len(), 3);
+    assert!(std::fs::read_dir(&paths.epic_backup).unwrap().count() == 1);
+}

@@ -597,6 +597,72 @@ pub fn run_prereqs(engine_path: String) -> Result<(), String> {
     Ok(())
 }
 
+// ---- delete an engine (spec 5.6) ----
+
+#[tauri::command]
+pub async fn engine_size(engine_path: String) -> u64 {
+    tauri::async_runtime::spawn_blocking(move || easyue_core::install_folder::tree_size(Path::new(&engine_path))).await.unwrap_or(0)
+}
+
+#[tauri::command]
+pub async fn delete_engine(app: AppHandle, engine_path: String) -> Result<(), String> {
+    let root = PathBuf::from(&engine_path);
+    let dat = read_launcher_installed(&EpicPaths::system().launcher_installed);
+    let label = app_name_of(&root)
+        .or_else(|| engine_swap::load_plan(&root).map(|p| p.app_name))
+        .or_else(|| root.file_name().map(|f| f.to_string_lossy().to_string()))
+        .map(|a| engine_label(&a))
+        .unwrap_or_default();
+    let title = format!("Sletter {label}");
+    let app2 = app.clone();
+    with_job(&app, title.clone(), async move |_cancel| {
+        let state = EngineRegistry::load(&registry_path()).get(&root).map(|e| e.state.clone());
+        easyue_core::install_folder::delete_target_ok(&root, &dat, state.as_deref()).map_err(|_| texts::DELETE_NOT_ALLOWED.to_string())?;
+        if let Ok(engine) = epic_engine(&engine_path) {
+            check_editor_closed(&engine)?;
+        }
+        check_epic_closed()?;
+        // A retry continues even when Build.version is already gone.
+        registry_update(|r| {
+            if r.get(&root).is_none() {
+                r.set(&root, vec![], "deleting");
+            } else {
+                r.set_state(&root, "deleting");
+            }
+        });
+        running(&app2, &root, &title, "delete", 0, 0);
+        let (app3, root3, title3) = (app2.clone(), root.clone(), title.clone());
+        let deleted = tauri::async_runtime::spawn_blocking(move || {
+            let total = easyue_core::install_folder::tree_size(&root3);
+            let mut done = 0u64;
+            let mut last = Instant::now() - Duration::from_secs(1);
+            easyue_core::install_folder::delete_tree(&root3, |b| {
+                done += b;
+                if last.elapsed() >= Duration::from_millis(250) {
+                    last = Instant::now();
+                    running(&app3, &root3, &title3, "delete", done, total);
+                }
+            })
+        })
+        .await
+        .map_err(|e| texts::install_failed(&e.to_string()))?;
+        if deleted.is_err() || root.exists() {
+            return Err(texts::DELETE_FAILED.into());
+        }
+        // The folder is gone: now Epic's records and EasyUE's own lists.
+        check_epic_closed()?;
+        easyue_core::epic_records::remove_engine_records(&EpicPaths::system(), &root).map_err(|e| crate::installer::map_io(&e, &root, false))?;
+        let list_path = easyue_core::installed::default_path();
+        let mut list = easyue_core::installed::InstalledList::load(&list_path);
+        let want = normalize_path(&root);
+        list.entries.retain(|e| normalize_path(&e.engine_path) != want);
+        let _ = list.save(&list_path);
+        registry_update(|r| r.remove(&root));
+        Ok(String::new())
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
