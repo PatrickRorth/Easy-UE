@@ -36,7 +36,7 @@ fn recent_lines_parsed() {
     let recents = parse_recent_projects(&ini);
     assert_eq!(recents.len(), 3);
     assert_eq!(recents[0].0, PathBuf::from("F:/Unreal Projects/AURATEST2/AURATEST2.uproject"));
-    assert_eq!(recents[0].1.as_deref(), Some("2026-12-03T07:49:07"));
+    assert_eq!(recents[0].1.as_deref(), Some("2026-12-03T07:49:07Z"));
 }
 
 #[test]
@@ -51,7 +51,7 @@ fn duplicates_across_engines_merge_newest() {
     let list = list_projects(lad.path(), &[]);
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].name, "Dup");
-    assert_eq!(list[0].last_opened.as_deref(), Some("2026-06-01T10:00:00"));
+    assert_eq!(list[0].last_opened.as_deref(), Some("2026-06-01T10:00:00Z"));
     assert_eq!(list[0].engine_association, "5.8");
 }
 
@@ -158,4 +158,37 @@ fn engine_association_bom_and_missing() {
     let bad = dir.path().join("b.uproject");
     fs::write(&bad, "{x").unwrap();
     assert_eq!(read_engine_association(&bad), "");
+}
+
+fn utf16le_with_bom(s: &str) -> Vec<u8> {
+    let mut bytes = vec![0xFF, 0xFE];
+    for u in s.encode_utf16() {
+        bytes.extend_from_slice(&u.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn utf16_uproject_association_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("u.uproject");
+    fs::write(&f, utf16le_with_bom(r#"{"Description":"Spil med æøå","EngineAssociation":"5.8"}"#)).unwrap();
+    assert_eq!(read_engine_association(&f), "5.8");
+}
+
+#[test]
+fn utf16_editor_settings_ini_is_read() {
+    let lad = tempfile::tempdir().unwrap();
+    let projects = tempfile::tempdir().unwrap();
+    let file = make_project(projects.path(), "Spil_ø", "5.8");
+    let dir = lad.path().join("5.8/Saved/Config/WindowsEditor");
+    fs::create_dir_all(&dir).unwrap();
+    let ini = format!(
+        "[/Script/UnrealEd.EditorSettings]\r\nRecentlyOpenedProjectFiles=(ProjectName=\"{}\",LastOpenTime=2026.12.03-13.39.29)\r\n",
+        file.to_string_lossy()
+    );
+    fs::write(dir.join("EditorSettings.ini"), utf16le_with_bom(&ini)).unwrap();
+    let list = list_projects(lad.path(), &[]);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].name, "Spil_ø");
 }

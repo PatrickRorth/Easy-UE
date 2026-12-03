@@ -23,7 +23,13 @@
   }
   load();
 
+  // One launch per project per few seconds: a double-click must not start several editors.
+  const launching = new Set<string>();
+
   async function open(p: ProjectView) {
+    if (launching.has(p.uprojectPath)) return;
+    launching.add(p.uprojectPath);
+    setTimeout(() => launching.delete(p.uprojectPath), 5000);
     showToast(t.projects.launching(p.name), 2500);
     try {
       await launchProject(p.uprojectPath);
@@ -66,7 +72,7 @@
           {:else}
             <span class="badge warn">{t.projects.engineMissing(p.engineAssociation)}</span>
           {/if}
-          <button class="play" disabled={!ok} aria-label={t.projects.open} onclick={() => open(p)}>▶</button>
+          <button class="play" disabled={!ok} aria-label={t.projects.open} onclick={() => open(p)} ondblclick={(e) => e.stopPropagation()}>▶</button>
         </li>
       {/each}
     </ul>

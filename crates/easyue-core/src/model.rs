@@ -50,7 +50,7 @@ pub struct Project {
     pub name: String,
     pub uproject_path: PathBuf,
     pub engine_association: String,
-    /// ISO local time, e.g. "2026-12-03T07:49:07".
+    /// ISO UTC time, e.g. "2026-12-03T07:49:07Z".
     pub last_opened: Option<String>,
     pub source: ProjectSource,
 }

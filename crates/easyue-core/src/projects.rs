@@ -1,4 +1,4 @@
-use crate::json::read_json;
+use crate::json::{read_json, read_text};
 use crate::model::{normalize_path, Engine, EngineSource, Project, ProjectSource};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -25,7 +25,7 @@ pub fn parse_recent_projects(ini: &str) -> Vec<(PathBuf, Option<String>)> {
         .collect()
 }
 
-/// "2026.12.03-07.49.07" -> "2026-12-03T07:49:07"
+/// "2026.12.03-07.49.07" -> "2026-12-03T07:49:07Z" (UE writes LastOpenTime in UTC)
 fn to_iso(t: &str) -> Option<String> {
     let (date, time) = t.split_once('-')?;
     let d: Vec<&str> = date.split('.').collect();
@@ -33,7 +33,7 @@ fn to_iso(t: &str) -> Option<String> {
     if d.len() != 3 || h.len() != 3 || d.iter().chain(&h).any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit())) {
         return None;
     }
-    Some(format!("{}-{}-{}T{}:{}:{}", d[0], d[1], d[2], h[0], h[1], h[2]))
+    Some(format!("{}-{}-{}T{}:{}:{}Z", d[0], d[1], d[2], h[0], h[1], h[2]))
 }
 
 fn is_uproject(p: &Path) -> bool {
@@ -96,7 +96,7 @@ pub fn list_projects(ue_local_app_data: &Path, folders: &[PathBuf]) -> Vec<Proje
     if let Ok(versions) = fs::read_dir(ue_local_app_data) {
         for v in versions.flatten() {
             let ini = v.path().join("Saved/Config/WindowsEditor/EditorSettings.ini");
-            if let Ok(text) = fs::read_to_string(&ini) {
+            if let Some(text) = read_text(&ini) {
                 candidates.extend(parse_recent_projects(&text).into_iter().map(|(p, t)| (p, t, ProjectSource::Recent)));
             }
         }
