@@ -17,6 +17,27 @@ pub struct Engine {
     pub source: EngineSource,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InstallTarget {
+    Engine,
+    Project,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plugin {
+    pub folder_name: String,
+    pub display_name: String,
+    pub version_name: Option<String>,
+    pub app_version: Option<String>,
+    pub catalog_item_id: Option<String>,
+    pub is_fab: bool,
+    pub thumbnail_url: Option<String>,
+    pub created_by: Option<String>,
+    pub path: PathBuf,
+    pub target: InstallTarget,
+}
+
 /// Lowercase, `/` -> `\`, no trailing `\`. Used for dedupe everywhere.
 pub fn normalize_path(p: &Path) -> String {
     let s = p.to_string_lossy().replace('/', "\\").to_lowercase();
