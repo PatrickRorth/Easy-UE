@@ -16,3 +16,4 @@ pub mod epic_records;
 pub mod plugin_epic;
 pub mod engine_diff;
 pub mod engine_swap;
+pub mod install_folder;

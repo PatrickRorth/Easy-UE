@@ -94,6 +94,10 @@ fn main() {
             engines_job::resume_engine,
             engines_job::engine_update_info,
             engines_job::list_engine_jobs,
+            engines_job::list_installable_engines,
+            engines_job::engine_parts,
+            engines_job::install_engine,
+            engines_job::run_prereqs,
         ])
         .run(tauri::generate_context!())
         .expect("EasyUE kunne ikke starte");

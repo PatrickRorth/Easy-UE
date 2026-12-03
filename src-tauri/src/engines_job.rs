@@ -425,6 +425,178 @@ pub fn recover_all_engines() {
     }
 }
 
+// ---- install a new engine (spec 5.5) ----
+
+/// The last engine manifest fetched for the install dialog, reused by install_engine.
+static LAST_MANIFEST: Mutex<Option<Arc<EngineManifest>>> = Mutex::new(None);
+
+fn cached_manifest(app_name: &str) -> Option<Arc<EngineManifest>> {
+    LAST_MANIFEST.lock().unwrap().as_ref().filter(|m| m.app_name == app_name).cloned()
+}
+
+/// The newest installed Epic engine (template and default parts).
+fn newest_engine() -> Option<PathBuf> {
+    read_launcher_installed(&EpicPaths::system().launcher_installed)
+        .into_iter()
+        .filter(|e| e.namespace_id == "ue" && e.install_location.is_dir())
+        .filter_map(|e| easyue_core::engine_updates::engine_version(&e.app_name).map(|v| (v, e.install_location)))
+        .max_by_key(|(v, _)| *v)
+        .map(|(_, p)| p)
+}
+
+fn newest_engine_parts() -> BTreeSet<String> {
+    newest_engine().and_then(|e| local_state(&e).ok()).map(|(_, _, _, c)| c).unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn list_installable_engines(app: AppHandle) -> Result<Vec<easyue_core::model::NewEngine>, String> {
+    let auth = app.state::<AuthState>();
+    let mut guard = auth.session.lock().await;
+    let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN.to_string())?;
+    easyue_epic::refresh(session).await.map_err(|_| texts::EPIC_DOWN.to_string())?;
+    let _ = token_store::save(&session.saved_json());
+    let remote = easyue_epic::engines::fetch_remote_builds(session).await.map_err(|_| texts::EPIC_DOWN.to_string())?;
+    let installed = read_launcher_installed(&EpicPaths::system().launcher_installed);
+    Ok(easyue_core::engine_updates::installable_engines(&installed, &remote))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartChoice {
+    pub tag: String,
+    pub label: String,
+    pub bytes: u64,
+    pub default_on: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartsView {
+    pub build_version: String,
+    pub parts: Vec<PartChoice>,
+    /// Files without a tag (always installed).
+    pub base_bytes: u64,
+    pub default_folder: PathBuf,
+    pub free_bytes: Option<u64>,
+    /// Bytes per second used for time estimates (measured or 50 Mbit/s).
+    pub rate_bps: f64,
+}
+
+#[tauri::command]
+pub async fn engine_parts(app: AppHandle, app_name: String) -> Result<PartsView, String> {
+    let newest = newest_engine();
+    let default_folder = easyue_core::install_folder::default_install_folder(newest.as_deref(), &app_name);
+    let m = match cached_manifest(&app_name) {
+        Some(m) => m,
+        None => {
+            let m = Arc::new(remote_manifest(&app, &app_name, &default_folder).await?);
+            *LAST_MANIFEST.lock().unwrap() = Some(m.clone());
+            m
+        }
+    };
+    let defaults = tauri::async_runtime::spawn_blocking(newest_engine_parts).await.unwrap_or_default();
+    let base_bytes = m.entries.iter().filter(|f| f.tags.is_empty()).map(|f| f.size).sum();
+    let parts = part_sizes(&m.entries, &BTreeSet::new())
+        .into_iter()
+        .map(|p| PartChoice { default_on: defaults.contains(&p.tag), tag: p.tag, label: p.label, bytes: p.bytes })
+        .collect();
+    let probe = default_folder.ancestors().find(|a| a.exists()).map(Path::to_path_buf).unwrap_or_else(|| default_folder.clone());
+    Ok(PartsView {
+        build_version: m.build_version.clone(),
+        parts,
+        base_bytes,
+        free_bytes: procs::free_bytes(&probe),
+        default_folder,
+        rate_bps: measured_bps().unwrap_or(FALLBACK_BPS),
+    })
+}
+
+fn project_dirs() -> Vec<PathBuf> {
+    let settings = easyue_core::settings::Settings::load(&easyue_core::settings::default_path());
+    let mut v = settings.project_folders.clone();
+    for p in easyue_core::projects::list_projects(&EpicPaths::system().ue_local_app_data, &settings.project_folders) {
+        if let Some(d) = p.uproject_path.parent() {
+            v.push(d.to_path_buf());
+        }
+    }
+    v
+}
+
+pub(crate) fn folder_error_text(e: easyue_core::install_folder::FolderError) -> &'static str {
+    use easyue_core::install_folder::FolderError::*;
+    match e {
+        NotEmpty => texts::FOLDER_NOT_EMPTY,
+        Forbidden => texts::FOLDER_FORBIDDEN,
+        InsideEngine => texts::FOLDER_IN_ENGINE,
+        InsideProject => texts::FOLDER_IN_PROJECT,
+        DriveRoot => texts::FOLDER_DRIVE_ROOT,
+    }
+}
+
+#[tauri::command]
+pub async fn install_engine(app: AppHandle, app_name: String, folder: String, tags: Vec<String>) -> Result<(), String> {
+    let root = PathBuf::from(folder.trim());
+    let title = format!("Installerer {}", engine_label(&app_name));
+    let app2 = app.clone();
+    with_job(&app, title.clone(), async move |cancel| {
+        check_epic_closed()?;
+        let engines: Vec<PathBuf> = known_engine_roots().into_iter().filter(|e| e.is_dir()).collect();
+        easyue_core::install_folder::check_install_folder(&root, &engines, &project_dirs()).map_err(|e| folder_error_text(e).to_string())?;
+        running(&app2, &root, &title, "download", 0, 0);
+        let m = match cached_manifest(&app_name) {
+            Some(m) => m,
+            None => Arc::new(remote_manifest(&app2, &app_name, &root).await?),
+        };
+        let chosen: BTreeSet<String> = tags.into_iter().collect();
+        let d = engine_diff::diff(&[], &m.entries, &chosen, |_| false).map_err(|_| texts::INSTALL_BAD_PATH.to_string())?;
+        check_space(&root, space_need(d.download_bytes, 0))?;
+        // Registered before the download, so a crash leaves a findable half install.
+        registry_update(|r| r.set(&root, chosen.iter().cloned().collect(), "installing"));
+        let io = |e: std::io::Error| crate::installer::map_io(&e, &root, false);
+        std::fs::create_dir_all(new_manifest_path(&root).parent().unwrap()).map_err(io)?;
+        std::fs::write(new_manifest_path(&root), &m.raw).map_err(io)?;
+        let template_parts = tauri::async_runtime::spawn_blocking(newest_engine_parts).await.unwrap_or_default();
+        let plan = EnginePlan {
+            engine: root.clone(),
+            guid: easyue_core::epic_records::new_guid(),
+            app_name: app_name.clone(),
+            build_version: m.build_version.clone(),
+            install_size: d.download_bytes,
+            install_tags: chosen.iter().cloned().collect(),
+            copy_components: chosen == template_parts,
+            is_new: true,
+            changed: d.changed,
+            removed: vec![],
+            item_id: m.item_id.clone(),
+            namespace: m.namespace.clone(),
+        };
+        engine_swap::save_plan(&plan).map_err(io)?;
+        run_engine(&app2, &m, plan, &title, cancel).await
+    })
+    .await
+}
+
+/// Starts the engine's Visual C++ runtime installer. Windows itself asks
+/// for permission (UAC); EasyUE never runs as administrator.
+#[tauri::command]
+pub fn run_prereqs(engine_path: String) -> Result<(), String> {
+    let exe = Path::new(&engine_path).join(r"Engine\Extras\Redist\en-us\vc_redist.x64.exe");
+    if !exe.is_file() {
+        return Err(texts::PREREQ_MISSING.into());
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &exe.to_string_lossy(), "/install", "/passive", "/norestart"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| texts::install_failed(&e.to_string()))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
