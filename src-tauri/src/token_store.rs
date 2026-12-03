@@ -25,8 +25,10 @@ impl Store {
         self.entry(USER)?.get_password().ok()?.parse().ok()
     }
 
+    /// Writes the new chunks and count first, then removes leftover chunks,
+    /// so a failure midway never leaves the store empty.
     pub fn save(&self, json: &str) -> Result<(), String> {
-        self.clear();
+        let old = self.count().unwrap_or(0);
         let chars: Vec<char> = json.chars().collect();
         let chunks: Vec<String> = chars.chunks(CHUNK_CHARS).map(|c| c.iter().collect()).collect();
         let err = |_| "Kunne ikke gemme login i Windows Legitimationsoplysninger".to_string();
@@ -35,7 +37,13 @@ impl Store {
             e.set_password(chunk).map_err(err)?;
         }
         let e = self.entry(USER).ok_or("keyring utilgængelig")?;
-        e.set_password(&chunks.len().to_string()).map_err(err)
+        e.set_password(&chunks.len().to_string()).map_err(err)?;
+        for i in chunks.len()..old {
+            if let Some(e) = self.entry(&format!("{USER}.{i}")) {
+                let _ = e.delete_credential();
+            }
+        }
+        Ok(())
     }
 
     pub fn load(&self) -> Option<String> {

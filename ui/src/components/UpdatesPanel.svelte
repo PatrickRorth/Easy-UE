@@ -21,6 +21,9 @@
 
 <div class="panel" role="dialog">
   <div class="body">
+    {#if !view.engines.length && !view.newEngines.length && !view.plugins.length && !view.newPurchases.length}
+      <p class="muted nothing">{t.updates.nothing}</p>
+    {/if}
     {#if view.engines.length || view.newEngines.length}
       <h3>{t.updates.engines}</h3>
       <ul>
@@ -99,6 +102,7 @@
     font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
     color: var(--muted, #8a8d96); margin: 8px 8px 2px;
   }
+  .nothing { margin: 10px 8px; font-size: 13px; }
   .small { padding: 2px 8px; font-size: 11px; text-transform: none; letter-spacing: 0; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: var(--radius); }

@@ -2,6 +2,9 @@
 export const t = {
   nav: {
     projects: "Projekter",
+    upToDate: "✓ Opdateret",
+    failedPill: "! Tjek fejlede",
+    nothing: "Alt er opdateret.",
     engines: "Motorer",
     fab: "Fab-butik",
     settings: "Indstillinger",
@@ -59,6 +62,9 @@ export const t = {
     f3: "Opdatering med ét klik kommer i F3",
     checkNow: "Tjek nu",
     failed: (msg: string) => `Kunne ikke tjekke for opdateringer: ${msg}`,
+    upToDate: "✓ Opdateret",
+    failedPill: "! Tjek fejlede",
+    nothing: "Alt er opdateret.",
     engines: "Motorer",
     plugins: "Plugins",
     library: "Nyt i biblioteket",

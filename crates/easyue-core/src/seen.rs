@@ -16,6 +16,8 @@ pub struct Seen {
     pub notified: Vec<String>,
     pub last_check: Option<DateTime<Utc>>,
     pub login_nag_sent: bool,
+    /// Epic account the state belongs to.
+    pub account_id: Option<String>,
 }
 
 /// `%APPDATA%\EasyUE\seen.json`
@@ -57,6 +59,16 @@ impl Seen {
         let labels = current.iter().filter(|(k, _)| !notified.contains(k.as_str())).map(|(_, l)| l.clone()).collect();
         self.notified = current.into_iter().map(|(k, _)| k).collect();
         labels
+    }
+
+    /// A different Epic account starts from scratch (its library becomes the
+    /// new baseline on the next check).
+    pub fn set_account(&mut self, account_id: &str) {
+        if self.account_id.as_deref() != Some(account_id) {
+            self.library_known.clear();
+            self.notified.clear();
+            self.account_id = Some(account_id.to_string());
+        }
     }
 
     pub fn dismiss_purchases(&mut self, library: &[LibraryItem]) {
@@ -102,6 +114,15 @@ pub fn notification_text(labels: &[String]) -> Option<(String, String)> {
         body.push_str(&format!(" og {} mere", n - 3));
     }
     Some((title, body))
+}
+
+/// Failures in a row that get a retry on the next 15-minute tick, before the
+/// normal 6-hour rhythm resumes (Wi-Fi is often not back right after wake).
+pub const QUICK_RETRIES: u32 = 3;
+
+/// Scheduler rule: due by the 6-hour rule, or a quick retry after a failure.
+pub fn should_check(last: Option<DateTime<Utc>>, now: DateTime<Utc>, failures_in_row: u32) -> bool {
+    is_due(last, now) || (1..=QUICK_RETRIES).contains(&failures_in_row)
 }
 
 /// A check is due when none has run, or 6 hours of wall-clock time have passed.

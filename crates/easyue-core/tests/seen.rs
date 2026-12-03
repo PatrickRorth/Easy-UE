@@ -117,9 +117,40 @@ fn seen_roundtrip_and_broken_file() {
         notified: vec!["plugin:x:1".into()],
         last_check: Some(Utc::now()),
         login_nag_sent: true,
+        account_id: Some("acc".into()),
     };
     s.save(&p).unwrap();
     assert_eq!(Seen::load(&p), s);
     std::fs::write(&p, "{").unwrap();
     assert_eq!(Seen::load(&p), Seen::default());
 }
+
+#[test]
+fn account_change_resets_library_and_notified() {
+    let mut s = Seen::default();
+    s.set_account("acc1");
+    s.apply_check(&result(vec![pcgex(61161087)], &["a", "b"]));
+    s.set_account("acc1");
+    assert_eq!(s.library_known.len(), 2, "same account keeps state");
+    s.set_account("acc2");
+    assert!(s.library_known.is_empty());
+    assert!(s.notified.is_empty());
+    assert_eq!(s.account_id.as_deref(), Some("acc2"));
+    // New account's library becomes the baseline: no "new purchases" flood.
+    let r = result(vec![], &["x", "y", "z"]);
+    s.apply_check(&r);
+    assert!(s.new_purchases(&r.library).is_empty());
+}
+
+#[test]
+fn network_failures_retry_on_next_ticks_then_back_off() {
+    use easyue_core::seen::should_check;
+    let now = Utc::now();
+    let recent = Some(now - Duration::minutes(15));
+    assert!(!should_check(recent, now, 0), "fresh success: wait 6 h");
+    assert!(should_check(recent, now, 1));
+    assert!(should_check(recent, now, 3));
+    assert!(!should_check(recent, now, 4), "after 4 failures in a row: normal 6 h rhythm");
+    assert!(should_check(Some(now - Duration::hours(6)), now, 4));
+}
+

@@ -135,3 +135,15 @@ fn editor_exe_found_when_present() {
     assert_eq!(e58.editor_exe, Some(with.path().join("Engine/Binaries/Win64/UnrealEditor.exe")));
     assert_eq!(e57.editor_exe, None);
 }
+
+#[test]
+fn try_read_launcher_installed_fails_on_missing_or_broken() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(easyue_core::engines::try_read_launcher_installed(&dir.path().join("missing.dat")).is_none());
+    let broken = dir.path().join("broken.dat");
+    std::fs::write(&broken, "{\"InstallationList\": [").unwrap();
+    assert!(easyue_core::engines::try_read_launcher_installed(&broken).is_none());
+    let ok = dir.path().join("ok.dat");
+    std::fs::write(&ok, r#"{"InstallationList":[]}"#).unwrap();
+    assert_eq!(easyue_core::engines::try_read_launcher_installed(&ok), Some(vec![]));
+}

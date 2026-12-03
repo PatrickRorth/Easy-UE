@@ -27,12 +27,19 @@ struct LauncherInstalled {
 }
 
 pub fn read_launcher_installed(path: &Path) -> Vec<LauncherEntry> {
-    let Some(file) = read_json::<LauncherInstalled>(path) else { return Vec::new() };
+    try_read_launcher_installed(path).unwrap_or_default()
+}
+
+/// `None` when the file is missing or unparseable (e.g. mid-rewrite by the
+/// Epic launcher). The update check must fail then, not report "up to date".
+pub fn try_read_launcher_installed(path: &Path) -> Option<Vec<LauncherEntry>> {
+    let file = read_json::<LauncherInstalled>(path)?;
     // Per-entry parsing: one broken entry must not drop the rest.
     file.installation_list
         .into_iter()
         .filter_map(|v| serde_json::from_value(v).ok())
-        .collect()
+        .collect::<Vec<_>>()
+        .into()
 }
 
 #[derive(Deserialize)]

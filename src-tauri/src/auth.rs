@@ -5,7 +5,7 @@ use crate::{checker, token_store};
 use easyue_epic::auth::{Session, LOGIN_URL};
 use easyue_epic::EpicError;
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::Mutex;
 
@@ -15,12 +15,19 @@ pub struct AuthState {
     pub session: Mutex<Option<Session>>,
     /// A stored login exists but could not be restored (network).
     pub offline: AtomicBool,
+    /// Bumped on every login and logout. A restore that started before one of
+    /// them is stale and must not touch the session or the keyring.
+    pub generation: AtomicU64,
 }
 
 impl AuthState {
     pub fn new() -> Self {
-        Self { session: Mutex::new(None), offline: AtomicBool::new(false) }
+        Self { session: Mutex::new(None), offline: AtomicBool::new(false), generation: AtomicU64::new(0) }
     }
+}
+
+fn bump_generation(app: &AppHandle) {
+    app.state::<AuthState>().generation.fetch_add(1, Ordering::SeqCst);
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -93,6 +100,7 @@ pub async fn logout(app: AppHandle) -> Result<(), String> {
     let state = app.state::<AuthState>();
     let mut guard = state.session.lock().await;
     *guard = None;
+    bump_generation(&app);
     set_offline(&app, false);
     token_store::clear();
     emit_status(&app, &guard);
@@ -105,11 +113,12 @@ pub async fn logout(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn auth_capture(app: AppHandle, code: String) -> Result<(), String> {
     let session = Session::from_code(&code).await.map_err(|e| e.to_string())?;
-    // A failed save only means the next start asks for login again.
-    let _ = token_store::save(&session.saved_json());
     {
         let state = app.state::<AuthState>();
         let mut guard = state.session.lock().await;
+        bump_generation(&app);
+        // A failed save only means the next start asks for login again.
+        let _ = token_store::save(&session.saved_json());
         *guard = Some(session);
         set_offline(&app, false);
         emit_status(&app, &guard);
@@ -135,15 +144,20 @@ pub enum RestoreOutcome {
 /// again" notification); a network failure keeps it and marks us offline.
 /// Never replaces a session that already exists (e.g. a fresh login).
 pub async fn try_restore(app: &AppHandle) -> RestoreOutcome {
+    let state = app.state::<AuthState>();
+    let generation = state.generation.load(Ordering::SeqCst);
     let Some(json) = token_store::load() else {
         set_offline(app, false);
         return RestoreOutcome::NoStored;
     };
     let restored = Session::restore(&json).await;
-    let state = app.state::<AuthState>();
     let mut guard = state.session.lock().await;
     if guard.is_some() {
         return RestoreOutcome::Restored;
+    }
+    if state.generation.load(Ordering::SeqCst) != generation {
+        // A logout or login happened meanwhile: this restore is stale.
+        return RestoreOutcome::NoStored;
     }
     match restored {
         Ok(session) => {

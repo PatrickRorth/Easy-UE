@@ -12,11 +12,17 @@ pub struct Session {
     pub(crate) egs: EpicGames,
 }
 
-/// Epic rejecting the token (error JSON, 400/401) means "log in again";
-/// only transport problems count as network errors.
+/// Epic error codes that mean the login itself was rejected.
+const REJECTED_CODES: &[&str] = &["invalid_grant", "invalid_token", "invalid_refresh_token", "auth_token", "authorization_code"];
+
+/// Only a rejected token (400/401, or an auth error code) means "log in
+/// again". Throttling, outages and transport problems are network errors:
+/// the stored login is kept (F2 spec anti-goal "no logging out without cause").
 pub(crate) fn map_err(e: EpicAPIError) -> EpicError {
     match e {
-        EpicAPIError::InvalidCredentials | EpicAPIError::APIError(_) => EpicError::LoginFailed,
+        EpicAPIError::InvalidCredentials => EpicError::LoginFailed,
+        EpicAPIError::APIError(code) if REJECTED_CODES.iter().any(|c| code.contains(c)) => EpicError::LoginFailed,
+        EpicAPIError::APIError(_) => EpicError::Network("Epic svarer ikke lige nu".into()),
         EpicAPIError::HttpError { status, .. } if status.as_u16() == 400 || status.as_u16() == 401 => EpicError::LoginFailed,
         EpicAPIError::NetworkError(_) => EpicError::Network("ingen forbindelse til Epic".into()),
         EpicAPIError::HttpError { status, .. } => EpicError::Network(format!("Epic svarede {status}")),
@@ -38,10 +44,10 @@ impl Session {
         let data: UserData = serde_json::from_str(saved_json).map_err(|_| EpicError::LoginFailed)?;
         let mut egs = EpicGames::new();
         egs.set_user_details(data);
-        match egs.try_login().await {
-            Ok(true) => Ok(Session { egs }),
-            Ok(false) => Err(EpicError::LoginFailed),
-            Err(e) => Err(map_err(e)),
+        // egs-api's client has no timeout; never let a stalled call hang the app.
+        match crate::with_timeout(async { egs.try_login().await.map_err(map_err) }).await? {
+            true => Ok(Session { egs }),
+            false => Err(EpicError::LoginFailed),
         }
     }
 
@@ -79,5 +85,14 @@ mod tests {
         assert!(matches!(map_err(EpicAPIError::HttpError { status: reqwest::StatusCode::BAD_REQUEST, body: String::new() }), EpicError::LoginFailed));
         assert!(matches!(map_err(EpicAPIError::HttpError { status: reqwest::StatusCode::UNAUTHORIZED, body: String::new() }), EpicError::LoginFailed));
         assert!(matches!(map_err(EpicAPIError::Server), EpicError::Network(_)));
+    }
+
+    #[test]
+    fn throttling_and_outage_json_are_network_not_logout() {
+        assert!(matches!(map_err(EpicAPIError::APIError("errors.com.epicgames.common.throttled".into())), EpicError::Network(_)));
+        assert!(matches!(map_err(EpicAPIError::APIError("errors.com.epicgames.common.server_error".into())), EpicError::Network(_)));
+        assert!(matches!(map_err(EpicAPIError::HttpError { status: reqwest::StatusCode::TOO_MANY_REQUESTS, body: String::new() }), EpicError::Network(_)));
+        assert!(matches!(map_err(EpicAPIError::APIError("errors.com.epicgames.account.oauth.invalid_grant".into())), EpicError::LoginFailed));
+        assert!(matches!(map_err(EpicAPIError::APIError("errors.com.epicgames.common.oauth.invalid_token".into())), EpicError::LoginFailed));
     }
 }

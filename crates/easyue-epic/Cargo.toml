@@ -13,4 +13,4 @@ easyue-core = { path = "../easyue-core" }
 reqwest = { version = "0.13", features = ["json", "query"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { version = "1", features = ["macros", "rt", "test-util"] }

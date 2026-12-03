@@ -6,10 +6,10 @@ use crate::{texts, token_store};
 use chrono::{DateTime, Utc};
 use easyue_core::model::{CheckResult, EngineUpdate, LibraryItem, NewEngine, UpdateInfo};
 use easyue_core::paths::EpicPaths;
-use easyue_core::seen::{self, is_due, notification_text, Seen};
+use easyue_core::seen::{self, notification_text, should_check, Seen};
 use easyue_epic::EpicError;
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
@@ -65,11 +65,22 @@ struct Inner {
 pub struct CheckState {
     inner: Mutex<Inner>,
     running: AtomicBool,
+    /// Failed checks in a row (quick retries on the next ticks, see should_check).
+    failures: AtomicU32,
+}
+
+/// Clears `running` even if the check panics or is cancelled.
+struct RunningGuard<'a>(&'a AtomicBool);
+
+impl Drop for RunningGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 impl CheckState {
     pub fn new() -> Self {
-        Self { inner: Mutex::new(Inner { last_good: None, status: CheckStatus::Idle, last_success: None }), running: AtomicBool::new(false) }
+        Self { inner: Mutex::new(Inner { last_good: None, status: CheckStatus::Idle, last_success: None }), running: AtomicBool::new(false), failures: AtomicU32::new(0) }
     }
 }
 
@@ -154,22 +165,30 @@ pub async fn run_check(app: &AppHandle) {
     }
     publish(app).await;
 
+    let _guard = RunningGuard(&st.running);
+
     let outcome = {
         let auth = app.state::<AuthState>();
         let mut guard = auth.session.lock().await;
         match guard.as_mut() {
             None => None,
             Some(session) => {
-                let r = easyue_epic::check(session, &EpicPaths::system()).await;
+                let account = session.account_id();
+                let r = match easyue_epic::refresh(session).await {
+                    Ok(()) => {
+                        // Persist rotated tokens before the long calls: quitting mid-check
+                        // must not leave an already-used refresh token in the keyring.
+                        let _ = token_store::save(&session.saved_json());
+                        easyue_epic::check_after_refresh(session, &EpicPaths::system()).await
+                    }
+                    Err(e) => Err(e),
+                };
                 if matches!(r, Err(EpicError::LoginFailed)) {
                     *guard = None;
                     token_store::clear();
                     auth::emit_status(app, &guard);
-                } else {
-                    // Tokens may have been refreshed during the calls.
-                    let _ = token_store::save(&session.saved_json());
                 }
-                Some(r)
+                Some((account, r))
             }
         }
     };
@@ -178,12 +197,20 @@ pub async fn run_check(app: &AppHandle) {
     let at = now.to_rfc3339();
     match outcome {
         None => st.inner.lock().await.status = CheckStatus::Idle,
-        Some(result) => {
+        Some((account, result)) => {
             // Lock order everywhere: inner before seen (see `view`).
             let mut inner = st.inner.lock().await;
             let seen = app.state::<SeenState>();
             let mut seen = seen.0.lock().await;
             seen.last_check = Some(now);
+            if result.is_ok() {
+                st.failures.store(0, Ordering::SeqCst);
+                if let Some(id) = account.as_deref() {
+                    seen.set_account(id);
+                }
+            } else {
+                st.failures.fetch_add(1, Ordering::SeqCst);
+            }
             let mut nag = false;
             match result {
                 Ok(r) => {
@@ -214,7 +241,7 @@ pub async fn run_check(app: &AppHandle) {
             }
         }
     }
-    st.running.store(false, Ordering::SeqCst);
+    drop(_guard);
     publish(app).await;
 }
 
@@ -244,7 +271,8 @@ async fn tick(app: &AppHandle) {
         return;
     }
     let last = app.state::<SeenState>().0.lock().await.last_check;
-    if is_due(last, Utc::now()) {
+    let failures = app.state::<CheckState>().failures.load(Ordering::SeqCst);
+    if should_check(last, Utc::now(), failures) {
         run_check(app).await;
     }
 }
