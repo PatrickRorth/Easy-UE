@@ -1,0 +1,13 @@
+[package]
+name = "engine-check"
+version = "0.0.0"
+edition = "2021"
+publish = false
+# THROWAWAY SPIKE (F2): can Epic's launcher assets API tell us the newest UE 5.x build? Not product code.
+
+[dependencies]
+egs-api = "=0.14.0"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+serde_json = "1"
+keyring = { version = "3", features = ["windows-native"] }
+easyue-core = { path = "../../crates/easyue-core" }
