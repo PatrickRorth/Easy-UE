@@ -129,7 +129,7 @@ export const openUrl = (url: string) => openerOpenUrl(url);
 
 export type InstallJobView =
   | { kind: "idle" }
-  | { kind: "running"; enginePath: string; folder: string; title: string; doneBytes: number; totalBytes: number }
+  | { kind: "running"; enginePath: string; folder: string; title: string; doneBytes: number; totalBytes: number; job: "plugin" | "engine"; phase: "download" | "swap" | "finish" | "delete" }
   | { kind: "failed"; title: string; message: string }
   | { kind: "done"; title: string; buildVersion: string };
 

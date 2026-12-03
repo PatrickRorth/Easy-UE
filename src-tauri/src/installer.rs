@@ -26,7 +26,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum InstallJobView {
     Idle,
-    Running { engine_path: String, folder: String, title: String, done_bytes: u64, total_bytes: u64 },
+    /// `job`: "plugin" or "engine". `phase`: "download", "swap", "finish" or "delete".
+    Running { engine_path: String, folder: String, title: String, done_bytes: u64, total_bytes: u64, job: String, phase: String },
     Failed { title: String, message: String },
     Done { title: String, build_version: String },
 }
@@ -71,7 +72,7 @@ pub fn map_io(e: &io::Error, engine: &Path, renaming: bool) -> String {
     texts::install_failed(&e.to_string())
 }
 
-fn map_download(e: &DownloadError, engine: &Path) -> String {
+pub(crate) fn map_download(e: &DownloadError, engine: &Path) -> String {
     match e {
         DownloadError::Epic(EpicError::LoginFailed) => texts::INSTALL_NOT_LOGGED_IN.into(),
         DownloadError::Epic(_) | DownloadError::Network(_) => texts::INSTALL_NETWORK.into(),
@@ -84,13 +85,13 @@ fn map_download(e: &DownloadError, engine: &Path) -> String {
 }
 
 /// "5.8.4" or "5.8.0-123+++…" -> "5.8"
-fn major_minor(v: &str) -> String {
+pub(crate) fn major_minor(v: &str) -> String {
     let v = v.split('-').next().unwrap_or("");
     v.split('.').take(2).collect::<Vec<_>>().join(".")
 }
 
 /// The Epic (launcher) engine at `path`, or a Danish error.
-fn epic_engine(path: &str) -> Result<Engine, String> {
+pub(crate) fn epic_engine(path: &str) -> Result<Engine, String> {
     let want = normalize_path(Path::new(path));
     engines_now()
         .into_iter()
@@ -106,7 +107,7 @@ pub(crate) fn check_epic_closed() -> Result<(), String> {
     Ok(())
 }
 
-fn check_editor_closed(engine: &Engine) -> Result<(), String> {
+pub(crate) fn check_editor_closed(engine: &Engine) -> Result<(), String> {
     if procs::editor_running_under(&procs::running_exe_paths(), &engine.path) {
         return Err(texts::install_editor_running(&major_minor(&engine.version)));
     }
@@ -151,7 +152,15 @@ async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicB
     check_epic_closed()?;
     set_job(
         app,
-        InstallJobView::Running { engine_path: engine_path.into(), folder: t.artifact_id.clone(), title: t.title.clone(), done_bytes: 0, total_bytes: 0 },
+        InstallJobView::Running {
+            engine_path: engine_path.into(),
+            folder: t.artifact_id.clone(),
+            title: t.title.clone(),
+            done_bytes: 0,
+            total_bytes: 0,
+            job: "plugin".into(),
+            phase: "download".into(),
+        },
     );
 
     // Manifest under the session lock; the chunk download runs without it.
@@ -196,6 +205,8 @@ async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicB
                     title: title.clone(),
                     done_bytes: p.done_bytes,
                     total_bytes: p.total_bytes,
+                    job: "plugin".into(),
+                    phase: "download".into(),
                 },
             );
         }
