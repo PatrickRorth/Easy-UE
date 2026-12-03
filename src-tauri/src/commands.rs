@@ -1,0 +1,104 @@
+use easyue_core::engines::{discover_engines, read_launcher_installed, read_registry_builds};
+use easyue_core::model::{Engine, Plugin, Project};
+use easyue_core::paths::EpicPaths;
+use easyue_core::plugins::{load_item_index, scan_engine_plugins};
+use easyue_core::projects::{launch_project as core_launch, list_projects as core_list, read_engine_association, resolve_engine};
+use easyue_core::settings::{default_path, Settings};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectView {
+    #[serde(flatten)]
+    pub project: Project,
+    pub engine_version: Option<String>,
+    pub editor_exe: Option<PathBuf>,
+}
+
+fn engines_now() -> Vec<Engine> {
+    let paths = EpicPaths::system();
+    discover_engines(&read_launcher_installed(&paths.launcher_installed), &read_registry_builds())
+}
+
+/// Runs blocking file IO off the async runtime.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_engines() -> Result<Vec<Engine>, String> {
+    blocking(engines_now).await
+}
+
+#[tauri::command]
+pub async fn list_plugins(engine_path: String) -> Result<Vec<Plugin>, String> {
+    blocking(move || {
+        let items = load_item_index(&EpicPaths::system().manifests_dir);
+        scan_engine_plugins(Path::new(&engine_path), &items)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn list_projects() -> Result<Vec<ProjectView>, String> {
+    blocking(|| {
+        let engines = engines_now();
+        let settings = Settings::load(&default_path());
+        core_list(&EpicPaths::system().ue_local_app_data, &settings.project_folders)
+            .into_iter()
+            .map(|project| {
+                let engine = resolve_engine(&project.engine_association, &engines);
+                ProjectView {
+                    engine_version: engine.map(|e| e.version.clone()),
+                    editor_exe: engine.and_then(|e| e.editor_exe.clone()),
+                    project,
+                }
+            })
+            .collect()
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn launch_project(uproject_path: String) -> Result<(), String> {
+    blocking(move || {
+        let path = PathBuf::from(&uproject_path);
+        let engines = engines_now();
+        let exe = resolve_engine(&read_engine_association(&path), &engines)
+            .and_then(|e| e.editor_exe.clone())
+            .ok_or_else(|| "Motor ikke installeret".to_string())?;
+        core_launch(&exe, &path).map_err(|e| format!("Kunne ikke starte Unreal: {e}"))
+    })
+    .await?
+}
+
+#[tauri::command]
+pub fn get_settings() -> Settings {
+    Settings::load(&default_path())
+}
+
+fn update_settings(f: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
+    let path = default_path();
+    let mut s = Settings::load(&path);
+    f(&mut s);
+    s.save(&path).map_err(|e| format!("Kunne ikke gemme indstillinger: {e}"))?;
+    Ok(s)
+}
+
+#[tauri::command]
+pub fn add_project_folder(path: String) -> Result<Settings, String> {
+    update_settings(|s| {
+        let p = PathBuf::from(path);
+        let key = easyue_core::model::normalize_path(&p);
+        if !s.project_folders.iter().any(|f| easyue_core::model::normalize_path(f) == key) {
+            s.project_folders.push(p);
+        }
+    })
+}
+
+#[tauri::command]
+pub fn remove_project_folder(path: String) -> Result<Settings, String> {
+    let key = easyue_core::model::normalize_path(Path::new(&path));
+    update_settings(|s| s.project_folders.retain(|f| easyue_core::model::normalize_path(f) != key))
+}
