@@ -10,9 +10,11 @@ dirs = "5"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
 flate2 = "1"
 uuid = { version = "1", features = ["v4"] }
+sha1 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"
 
 [dev-dependencies]
+sha1 = "0.10"
 tempfile = "3"

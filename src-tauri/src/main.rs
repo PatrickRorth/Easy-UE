@@ -7,6 +7,7 @@ mod checker;
 mod procs;
 mod commands;
 mod installer;
+mod epic_sync;
 mod texts;
 mod token_store;
 mod tray;
@@ -86,6 +87,7 @@ fn main() {
             installer::get_install_state,
             installer::list_install_candidates,
             installer::list_easyue_installed,
+            epic_sync::epic_sync_status,
         ])
         .run(tauri::generate_context!())
         .expect("EasyUE kunne ikke starte");
