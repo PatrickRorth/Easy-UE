@@ -6,3 +6,4 @@ pub mod plugins;
 pub mod projects;
 pub mod settings;
 pub mod fab_updates;
+pub mod engine_updates;

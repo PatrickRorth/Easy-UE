@@ -1,0 +1,10 @@
+[
+  { "appName": "UE_5.7", "namespace": "ue", "buildVersion": "5.7.4-51494982+++UE5+Release-5.7-Windows" },
+  { "appName": "UE_5.8", "namespace": "ue", "buildVersion": "5.8.5-60000000+++UE5+Release-5.8-Windows" },
+  { "appName": "UE_5.9", "namespace": "ue", "buildVersion": "5.9.0-60738873+++UE5+Release-5.9-Windows" },
+  { "appName": "UE_5.10", "namespace": "ue", "buildVersion": "5.10.0-61500000+++UE5+Release-5.10-Windows" },
+  { "appName": "UE_5.11", "namespace": "ue", "buildVersion": "5.11.0-62000000+++UE5+Dev-Preview-5.11-Windows" },
+  { "appName": "UE_4.27Chaos", "namespace": "ue", "buildVersion": "4.27.2-18386882+++UE4+Release-4.27-Chaos-2023.1a-Windows" },
+  { "appName": "UE_5.6", "namespace": "ue", "buildVersion": "5.6.1-44394996+++UE5+Release-5.6-Windows" },
+  { "appName": "ScreenFa843b6739caa7V15", "namespace": "ue", "buildVersion": "5.8.0-61091793+++UE5+Dev-Marketplace-Windows" }
+]

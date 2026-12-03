@@ -75,3 +75,42 @@ pub fn normalize_path(p: &Path) -> String {
     let s = p.to_string_lossy().replace('/', "\\").to_lowercase();
     s.trim_end_matches('\\').to_string()
 }
+
+/// An installed engine (UE_x.y) with a newer Release build at Epic.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineUpdate {
+    pub app_name: String,
+    pub engine_path: PathBuf,
+    pub installed_version: String,
+    pub latest_version: String,
+    pub installed_cl: u64,
+    pub latest_cl: u64,
+}
+
+/// An engine version newer than every installed one (e.g. UE_5.10).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewEngine {
+    pub app_name: String,
+    pub version: String,
+}
+
+/// One item in the user's Fab library (for "nye køb").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryItem {
+    pub asset_id: String,
+    pub title: String,
+    pub url: String,
+}
+
+/// Everything one update check found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckResult {
+    pub plugins: Vec<UpdateInfo>,
+    pub engines: Vec<EngineUpdate>,
+    pub new_engines: Vec<NewEngine>,
+    pub library: Vec<LibraryItem>,
+}
