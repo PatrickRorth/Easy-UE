@@ -3,7 +3,14 @@
   import { relativeDate } from "../lib/format";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
-  import { engineLabel, epic, isRunning, runCheck } from "../lib/updates.svelte";
+  import InstallDialog from "./InstallDialog.svelte";
+  import { buildLabel, doCancel, doUndo, doUpdate, engineLabel, epic, isRunning, jobRunning, jobs, runCheck } from "../lib/updates.svelte";
+
+  let installAsset = $state<string | null>(null);
+  const job = $derived(jobs.install);
+  const mb = (b: number) => Math.max(0, Math.round(b / 1_000_000));
+  const isActive = (enginePath: string, folder: string) =>
+    job.kind === "running" && job.enginePath.toLowerCase() === enginePath.toLowerCase() && job.folder.toLowerCase() === folder.toLowerCase();
 
   let { view }: { view: CheckView } = $props();
 
@@ -21,7 +28,7 @@
 
 <div class="panel" role="dialog">
   <div class="body">
-    {#if !view.engines.length && !view.newEngines.length && !view.plugins.length && !view.newPurchases.length}
+    {#if !view.engines.length && !view.newEngines.length && !view.plugins.length && !view.newPurchases.length && !jobs.easyueInstalled.length}
       <p class="muted nothing">{t.updates.nothing}</p>
     {/if}
     {#if view.engines.length || view.newEngines.length}
@@ -55,7 +62,39 @@
               <div class="title">{u.title}</div>
               <small class="muted">{engineName(u.enginePath)} · {t.updates.cl(u.installedCl, u.latestCl)}</small>
             </div>
-            <button class="btn" onclick={() => act(() => openUrl(u.fabUrl))}>{t.updates.open}</button>
+            {#if isActive(u.enginePath, u.artifactId) && job.kind === "running"}
+              <small class="muted">{job.totalBytes ? t.install.progress(mb(job.doneBytes), mb(job.totalBytes)) : t.install.preparing}</small>
+              <button class="btn ghost" onclick={doCancel}>{t.install.cancel}</button>
+            {:else if u.installable}
+              <button class="btn" disabled={jobRunning()} onclick={() => doUpdate(u.enginePath, u.artifactId)}>{t.install.update}</button>
+            {:else}
+              <button class="btn ghost" onclick={() => act(() => openUrl(u.fabUrl))}>{t.install.openFab}</button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if job.kind === "running" && !view.plugins.some((u) => isActive(u.enginePath, u.artifactId))}
+      <h3>{job.title}</h3>
+      <ul>
+        <li>
+          <div class="info"><small class="muted">{job.totalBytes ? t.install.progress(mb(job.doneBytes), mb(job.totalBytes)) : t.install.preparing}</small></div>
+          <button class="btn ghost" onclick={doCancel}>{t.install.cancel}</button>
+        </li>
+      </ul>
+    {/if}
+
+    {#if jobs.easyueInstalled.length}
+      <h3>{t.install.easyueInstalled}</h3>
+      <ul>
+        {#each jobs.easyueInstalled as e (e.enginePath + e.folder)}
+          <li>
+            <div class="info">
+              <div class="title">{e.title}</div>
+              <small class="muted">{engineName(e.enginePath)} · {t.install.updatedTo(buildLabel(e.buildVersion))}</small>
+            </div>
+            <button class="btn ghost" disabled={jobRunning()} onclick={() => doUndo(e.enginePath, e.folder)}>{t.install.undo}</button>
           </li>
         {/each}
       </ul>
@@ -70,7 +109,8 @@
         {#each view.newPurchases as p (p.assetId)}
           <li>
             <div class="info"><div class="title">{p.title}</div></div>
-            <button class="btn" onclick={() => act(() => openUrl(p.url))}>{t.updates.open}</button>
+            <button class="btn" disabled={jobRunning()} onclick={() => (installAsset = p.assetId)}>{t.install.installTo}</button>
+            <button class="btn ghost" onclick={() => act(() => openUrl(p.url))}>{t.updates.open}</button>
           </li>
         {/each}
       </ul>
@@ -89,6 +129,10 @@
     </button>
   </div>
 </div>
+
+{#if installAsset}
+  <InstallDialog assetId={installAsset} onclose={() => (installAsset = null)} />
+{/if}
 
 <style>
   .panel {
