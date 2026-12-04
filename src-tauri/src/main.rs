@@ -59,10 +59,12 @@ fn main() {
             project_job::recover();
             engines_job::recover_all_engines();
             checker::spawn_scheduler(app.handle().clone());
+            // Parse installed engine manifests in the background, so "Change parts…" opens at once.
+            tauri::async_runtime::spawn_blocking(engines_job::warm_part_sizes);
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the main window hides it to the tray; "Afslut" quits.
+            // Closing the main window hides it to the tray; "Quit" quits.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();

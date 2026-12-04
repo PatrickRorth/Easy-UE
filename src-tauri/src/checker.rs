@@ -168,6 +168,11 @@ pub async fn last_plugin_updates(app: &AppHandle) -> Vec<UpdateInfo> {
     app.state::<CheckState>().inner.lock().await.last_good.as_ref().map(|r| r.plugins.clone()).unwrap_or_default()
 }
 
+/// Engine updates from the last good check.
+pub async fn last_engine_updates(app: &AppHandle) -> Vec<EngineUpdate> {
+    app.state::<CheckState>().inner.lock().await.last_good.as_ref().map(|r| r.engines.clone()).unwrap_or_default()
+}
+
 /// Runs one check now unless one is already running.
 pub async fn run_check(app: &AppHandle) {
     let st = app.state::<CheckState>();

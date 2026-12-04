@@ -100,7 +100,7 @@
             </div>
             <div class="info">
               <div class="name">UE {e.version}{#if preview[e.path]}<span class="preview">{" · "}{preview[e.path]}</span>{/if}</div>
-              <div class="meta"><small>{t.projects.newCard}</small></div>
+              <button class="btn small create" onclick={() => startEngine(e)} ondblclick={(ev) => ev.stopPropagation()}>{t.projects.newCard}</button>
             </div>
           </li>
         {/each}
@@ -154,6 +154,8 @@
   .hint { font-size: 12px; }
   .preview { color: var(--accent); font-weight: 600; }
   ul.new { margin-bottom: 28px; }
+  .small { padding: 3px 10px; font-size: 12px; }
+  .create { margin-top: 8px; }
   ul {
     list-style: none; margin: 0; padding: 0;
     display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px;

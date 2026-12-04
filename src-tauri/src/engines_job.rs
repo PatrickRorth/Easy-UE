@@ -633,14 +633,62 @@ pub async fn engine_parts(app: AppHandle, app_name: String) -> Result<PartsView,
     })
 }
 
-/// Part choices for an installed engine: every part in its manifest, on = installed now.
-fn installed_choices(entries: &[FileEntry], chosen: &BTreeSet<String>) -> (Vec<PartChoice>, u64) {
+/// Bytes per part tag, and bytes of untagged (always installed) files.
+fn sizes_of(entries: &[FileEntry]) -> (Vec<(String, u64)>, u64) {
     let base = entries.iter().filter(|f| f.tags.is_empty()).map(|f| f.size).sum();
-    let parts = part_sizes(entries, &BTreeSet::new())
-        .into_iter()
-        .map(|p| PartChoice { default_on: chosen.contains(&p.tag), tag: p.tag, label: p.label, bytes: p.bytes })
-        .collect();
-    (parts, base)
+    (part_sizes(entries, &BTreeSet::new()).into_iter().map(|p| (p.tag, p.bytes)).collect(), base)
+}
+
+fn choices_from(sizes: &[(String, u64)], chosen: &BTreeSet<String>) -> Vec<PartChoice> {
+    sizes
+        .iter()
+        .map(|(tag, bytes)| PartChoice {
+            default_on: chosen.contains(tag),
+            label: easyue_core::manifest_tags::part_label(tag, texts::danish()),
+            tag: tag.clone(),
+            bytes: *bytes,
+        })
+        .collect()
+}
+
+/// Part sizes per engine and build, so "Change parts" opens without parsing
+/// the installed manifest (several seconds) again. A new build misses.
+#[derive(Default)]
+struct PartSizesCache(BTreeMap<String, (String, Vec<(String, u64)>, u64)>);
+
+impl PartSizesCache {
+    fn get(&self, engine: &Path, version: &str) -> Option<(Vec<(String, u64)>, u64)> {
+        self.0.get(&normalize_path(engine)).filter(|(v, _, _)| v == version).map(|(_, s, b)| (s.clone(), *b))
+    }
+    fn put(&mut self, engine: &Path, version: &str, sizes: Vec<(String, u64)>, base: u64) {
+        self.0.insert(normalize_path(engine), (version.to_string(), sizes, base));
+    }
+}
+
+static PART_SIZES: Mutex<PartSizesCache> = Mutex::new(PartSizesCache(BTreeMap::new()));
+
+/// Fills the part sizes cache for every Epic engine (startup, background thread).
+pub fn warm_part_sizes() {
+    for root in known_engine_roots().into_iter().filter(|r| r.is_dir()) {
+        let _ = installed_summary(&root);
+    }
+}
+
+/// Installed version, part sizes, base bytes and current parts of an engine (cached sizes).
+fn installed_summary(root: &Path) -> Result<(String, Vec<(String, u64)>, u64, BTreeSet<String>), String> {
+    let epic = EpicPaths::system();
+    let version = engine_item(&list_items(&epic.manifests_dir), root)
+        .map(|i| i.json["AppVersionString"].as_str().unwrap_or("").to_string())
+        .ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE().to_string())?;
+    let cached = PART_SIZES.lock().unwrap().get(root, &version);
+    let reg_tags = EngineRegistry::load(&registry_path()).get(root).map(|e| e.tags.iter().cloned().collect::<BTreeSet<String>>());
+    if let (Some((sizes, base)), Some(chosen)) = (cached, reg_tags) {
+        return Ok((version, sizes, base, chosen));
+    }
+    let (_, version, entries, chosen) = local_state(root)?;
+    let (sizes, base) = sizes_of(&entries);
+    PART_SIZES.lock().unwrap().put(root, &version, sizes.clone(), base);
+    Ok((version, sizes, base, chosen))
 }
 
 /// Parts are downloaded with Epic's newest manifest, so the engine must be on that build.
@@ -648,27 +696,27 @@ fn check_same_build(installed: &str, remote: &str) -> Result<(), &'static str> {
     if installed == remote { Ok(()) } else { Err(texts::ENGINE_UPDATE_FIRST()) }
 }
 
-/// "Ret dele" (F6): the parts of an installed engine, with the current ones ticked.
+/// The last update check found a newer build for this engine.
+fn has_known_update(updates: &[easyue_core::model::EngineUpdate], engine: &Path) -> bool {
+    let want = normalize_path(engine);
+    updates.iter().any(|u| normalize_path(&u.engine_path) == want)
+}
+
+/// "Change parts" (F6): the parts of an installed engine, with the current ones ticked.
+/// Local only (fast): the installed manifest gives the parts, the last update check
+/// says whether Epic has a newer build. change_engine_parts checks Epic again.
 #[tauri::command]
 pub async fn installed_parts(app: AppHandle, engine_path: String) -> Result<PartsView, String> {
     let engine = epic_engine(&engine_path)?;
-    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE().to_string())?;
     let root = engine.path.clone();
+    if has_known_update(&checker::last_engine_updates(&app).await, &root) {
+        return Err(texts::ENGINE_UPDATE_FIRST().into());
+    }
     let r2 = root.clone();
-    let (_, version, entries, chosen) = tauri::async_runtime::spawn_blocking(move || local_state(&r2)).await.map_err(|e| e.to_string())??;
-    let m = match cached_manifest(&app_name) {
-        Some(m) => m,
-        None => {
-            let m = Arc::new(remote_manifest(&app, &app_name, &root).await?);
-            *LAST_MANIFEST.lock().unwrap() = Some(m.clone());
-            m
-        }
-    };
-    check_same_build(&version, &m.build_version)?;
-    let (parts, base_bytes) = installed_choices(&entries, &chosen);
+    let (version, sizes, base_bytes, chosen) = tauri::async_runtime::spawn_blocking(move || installed_summary(&r2)).await.map_err(|e| e.to_string())??;
     Ok(PartsView {
         build_version: version,
-        parts,
+        parts: choices_from(&sizes, &chosen),
         base_bytes,
         free_bytes: procs::free_bytes(&root),
         default_folder: root,
@@ -1040,13 +1088,38 @@ mod tests {
     }
 
     #[test]
+    fn part_sizes_cache_is_per_engine_and_version() {
+        let mut c = PartSizesCache::default();
+        let sizes = vec![("templates".to_string(), 10)];
+        c.put(Path::new("F:/UE_5.8"), "5.8.4-1", sizes.clone(), 5);
+        assert_eq!(c.get(Path::new(r"f:\ue_5.8"), "5.8.4-1"), Some((sizes, 5)));
+        assert_eq!(c.get(Path::new("F:/UE_5.8"), "5.8.5-2"), None, "new build: parse again");
+        assert_eq!(c.get(Path::new("F:/UE_5.9"), "5.8.4-1"), None);
+    }
+
+    #[test]
     fn installed_choices_marks_current_parts() {
         let entries = vec![fe("a", 5, &[]), fe("b", 10, &["templates"]), fe("c", 20, &["ios"])];
         let chosen: BTreeSet<String> = ["templates".to_string()].into();
-        let (parts, base) = installed_choices(&entries, &chosen);
+        let (sizes, base) = sizes_of(&entries);
+        let parts = choices_from(&sizes, &chosen);
         assert_eq!(base, 5);
         let got: Vec<(String, u64, bool)> = parts.iter().map(|p| (p.tag.clone(), p.bytes, p.default_on)).collect();
         assert_eq!(got, [("ios".to_string(), 20, false), ("templates".to_string(), 10, true)]);
+    }
+
+    #[test]
+    fn known_update_blocks_part_change() {
+        let u = easyue_core::model::EngineUpdate {
+            app_name: "UE_5.8".into(),
+            engine_path: PathBuf::from("F:/UE_5.8"),
+            installed_version: "5.8.4".into(),
+            latest_version: "5.8.5".into(),
+            installed_cl: 1,
+            latest_cl: 2,
+        };
+        assert!(has_known_update(std::slice::from_ref(&u), Path::new(r"f:\ue_5.8")));
+        assert!(!has_known_update(&[u], Path::new("F:/UE_5.9")));
     }
 
     #[test]

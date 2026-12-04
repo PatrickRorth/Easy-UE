@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { enginePreview, engineExtra, engineSize, listEngines, listPlugins, runPrereqs, type Engine, type EngineExtra, type EngineJobInfo, type Plugin } from "../lib/api";
+  import { enginePreview, engineExtra, engineSize, installedParts, listEngines, listPlugins, runPrereqs, type Engine, type EngineExtra, type EngineJobInfo, type Plugin } from "../lib/api";
   import { gb, majorMinor } from "../lib/format";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
@@ -66,6 +66,10 @@
           enginePreview(e.path).then((p) => { if (p) preview[e.path] = p; }).catch(() => {});
         }
       }
+      // Warm the backend's part sizes one engine at a time, so "Change parts…" opens at once.
+      (async () => {
+        for (const e of list) if (e.source === "Launcher") await installedParts(e.path).catch(() => {});
+      })();
     } catch (e) {
       engines = [];
       showToast(t.error(e));
