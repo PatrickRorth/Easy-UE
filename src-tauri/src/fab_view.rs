@@ -115,9 +115,13 @@ fn open_external(app: &AppHandle, url: &str) {
     let _ = app.opener().open_url(url, None::<&str>);
 }
 
+const NO_CONTEXT_MENU: &str = "window.addEventListener('contextmenu', (e) => e.preventDefault(), true);";
+
 fn builder(app: &AppHandle) -> WebviewBuilder<tauri::Wry> {
     let (a1, a2) = (app.clone(), app.clone());
     WebviewBuilder::new(FAB_WEBVIEW, WebviewUrl::External(HOME.parse().expect("home url")))
+        // No browser right-click menu on the Fab page either.
+        .initialization_script(NO_CONTEXT_MENU)
         .on_navigation(move |u| match nav_decision(u.as_str()) {
             Nav::Allow => {
                 let _ = a1.emit_to("main", "fab-page", clean(u));
