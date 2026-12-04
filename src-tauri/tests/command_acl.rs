@@ -37,3 +37,11 @@ fn every_command_is_in_manifest_and_capability() {
     }
     assert!(missing.is_empty(), "missing: {missing:#?}");
 }
+
+#[test]
+fn only_main_webview_gets_commands() {
+    let cap: serde_json::Value = serde_json::from_str(&read("capabilities/default.json")).unwrap();
+    assert!(cap.get("windows").is_none(), "\"windows\" also matches child webviews such as fab");
+    assert_eq!(cap["webviews"], serde_json::json!(["main"]));
+    assert!(cap.get("remote").is_none());
+}
