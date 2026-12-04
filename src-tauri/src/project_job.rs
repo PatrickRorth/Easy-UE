@@ -51,6 +51,26 @@ fn editor_blocks(exes: &[PathBuf], engine: Option<&Path>) -> bool {
     }
 }
 
+/// The drive and byte count that are short, if any. The pack is downloaded on
+/// the staging drive and copied to the project drive; one drive may be both.
+fn space_shortfall(need: u64, staging: (&str, Option<u64>), project: (&str, Option<u64>)) -> Option<(String, u64)> {
+    if staging.0.eq_ignore_ascii_case(project.0) {
+        let both = need.saturating_mul(2);
+        return match staging.1 {
+            Some(free) if free < both => Some((staging.0.to_string(), both)),
+            _ => None,
+        };
+    }
+    [staging, project].into_iter().find_map(|(drive, free)| match free {
+        Some(f) if f < need => Some((drive.to_string(), need)),
+        _ => None,
+    })
+}
+
+fn drive_of(p: &Path) -> String {
+    p.to_string_lossy().chars().take(2).collect::<String>().to_ascii_uppercase()
+}
+
 fn staging_root() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("EasyUE").join("staging")
 }
@@ -185,11 +205,15 @@ async fn job(app: &AppHandle, asset_id: &str, uproject: &Path, staging: &Path, c
         return Err(texts::PROJECT_ADD_NOT_PACK.into());
     }
     let need = (prepared.total_bytes as u64).saturating_mul(11) / 10;
-    if let Some(free) = procs::free_bytes(&project_dir) {
-        if free < need {
-            let drive: String = project_dir.to_string_lossy().chars().take(2).collect();
-            return Err(texts::install_no_space(&drive, need / 1_000_000 + 1));
-        }
+    let root = staging_root();
+    let staging_drive = drive_of(&root);
+    let project_drive = drive_of(&project_dir);
+    if let Some((drive, bytes)) = space_shortfall(
+        need,
+        (&staging_drive, procs::free_bytes(root.ancestors().find(|a| a.exists()).unwrap_or(&root))),
+        (&project_drive, procs::free_bytes(&project_dir)),
+    ) {
+        return Err(texts::install_no_space(&drive, bytes / 1_000_000 + 1));
     }
 
     let last_emit = Mutex::new(Instant::now() - Duration::from_secs(1));
@@ -247,6 +271,19 @@ mod tests {
         sort_targets(&mut v);
         let names: Vec<&str> = v.iter().map(|x| x.name.as_str()).collect();
         assert_eq!(names, ["A2", "C", "a", "b"]);
+    }
+
+    #[test]
+    fn space_shortfall_checks_both_drives() {
+        // Download on C:, copy to F:: each drive needs the pack once.
+        assert_eq!(space_shortfall(100, ("C:", Some(50)), ("F:", Some(500))), Some(("C:".into(), 100)));
+        assert_eq!(space_shortfall(100, ("C:", Some(500)), ("F:", Some(50))), Some(("F:".into(), 100)));
+        assert_eq!(space_shortfall(100, ("C:", Some(500)), ("F:", Some(500))), None);
+        // Same drive: download and copy both land there.
+        assert_eq!(space_shortfall(100, ("C:", Some(150)), ("c:", Some(150))), Some(("C:".into(), 200)));
+        assert_eq!(space_shortfall(100, ("C:", Some(250)), ("C:", Some(250))), None);
+        // Unknown free space is not a stop.
+        assert_eq!(space_shortfall(100, ("C:", None), ("F:", None)), None);
     }
 
     #[test]

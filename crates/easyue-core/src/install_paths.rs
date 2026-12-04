@@ -93,7 +93,7 @@ fn plan_one(name: &str) -> Result<(String, PathBuf), PathError> {
         return Err(unsafe_());
     }
     let parts: Vec<&str> = name.split(['/', '\\']).collect();
-    if parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+    if parts.iter().any(|p| p.is_empty() || *p == "." || *p == ".." || bad_windows_part(p)) {
         return Err(unsafe_());
     }
     // prefix (3) + folder + at least one more part
@@ -125,6 +125,17 @@ pub fn plan_layout(names: &[String]) -> Result<PluginLayout, PathError> {
 /// A manifest file name as a safe path relative to the engine root: no
 /// absolute paths, drive letters, `..` or empty parts, and never inside
 /// `.egstore` or `.easyue` (EasyUE's and Epic's work folders).
+/// A name Windows silently changes: a trailing dot or space, or a bare device
+/// name (CON, NUL, COM1 …) where writing would go to the device, not a file.
+fn bad_windows_part(p: &str) -> bool {
+    if p.ends_with('.') || p.ends_with(' ') {
+        return true;
+    }
+    let u = p.to_ascii_uppercase();
+    matches!(u.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (u.len() == 4 && (u.starts_with("COM") || u.starts_with("LPT")) && matches!(u.as_bytes()[3], b'1'..=b'9'))
+}
+
 pub fn safe_rel(name: &str) -> Result<PathBuf, PathError> {
     if name.is_empty() {
         return Err(PathError::Empty);
@@ -134,7 +145,7 @@ pub fn safe_rel(name: &str) -> Result<PathBuf, PathError> {
         return Err(unsafe_());
     }
     let parts: Vec<&str> = name.split(['/', '\\']).collect();
-    if parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
+    if parts.iter().any(|p| p.is_empty() || *p == "." || *p == ".." || bad_windows_part(p)) {
         return Err(unsafe_());
     }
     if parts[0].eq_ignore_ascii_case(".egstore") || parts[0].eq_ignore_ascii_case(".easyue") {

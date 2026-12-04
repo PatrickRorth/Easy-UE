@@ -1,4 +1,4 @@
-use easyue_core::install_paths::{classify, layout_for, plan_asset_pack, plan_layout, PackageKind, PathError};
+use easyue_core::install_paths::{classify, layout_for, plan_asset_pack, plan_layout, safe_rel, PackageKind, PathError};
 use std::path::PathBuf;
 
 #[test]
@@ -24,6 +24,16 @@ fn unsafe_paths_are_rejected() {
         "Engine/Plugins/Marketplace/X/./a",
     ] {
         assert!(matches!(plan_layout(&[bad.to_string()]), Err(PathError::Unsafe(_))), "{bad}");
+    }
+}
+
+#[test]
+fn windows_reserved_names_are_rejected() {
+    for bad in ["Content/X/NUL", "Content/con", "Content/X/aux.", "Content/COM1/a.uasset", "Content/lpt9 ", "Content/a.uasset.", "Content/X /a"] {
+        assert!(matches!(safe_rel(bad), Err(PathError::Unsafe(_))), "{bad}");
+    }
+    for ok in ["Content/Console/a.uasset", "Content/nul.uasset", "Content/COM10", "Content/a.b.uasset"] {
+        assert!(safe_rel(ok).is_ok(), "{ok}");
     }
 }
 

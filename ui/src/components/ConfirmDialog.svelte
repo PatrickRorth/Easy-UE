@@ -10,6 +10,8 @@
   }: { text: string; confirmLabel: string; disabled?: boolean; onconfirm: () => void; onclose: () => void } = $props();
 </script>
 
+<svelte:window onkeydown={(e) => { if (e.key === "Escape") onclose(); }} />
+
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={onclose}>
   <div class="dialog small" role="alertdialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()}>
