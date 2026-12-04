@@ -219,6 +219,8 @@ export const listEngineJobs = () => invoke<EngineJobInfo[]>("list_engine_jobs");
 export const listInstallableEngines = () => invoke<NewEngine[]>("list_installable_engines");
 export const engineParts = (appName: string) => invoke<PartsView>("engine_parts", { appName });
 export const installEngine = (appName: string, folder: string, tags: string[]) => invoke<void>("install_engine", { appName, folder, tags });
+export const installedParts = (enginePath: string) => invoke<PartsView>("installed_parts", { enginePath });
+export const changeEngineParts = (enginePath: string, tags: string[]) => invoke<void>("change_engine_parts", { enginePath, tags });
 export const runPrereqs = (enginePath: string) => invoke<void>("run_prereqs", { enginePath });
 export const engineSize = (enginePath: string) => invoke<number>("engine_size", { enginePath });
 export const deleteEngine = (enginePath: string) => invoke<void>("delete_engine", { enginePath });

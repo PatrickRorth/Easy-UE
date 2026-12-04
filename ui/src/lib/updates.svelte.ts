@@ -3,7 +3,7 @@
 import {
   authStatus, cancelInstall, checkNow, getCheckState, getInstallState, installPlugin, listEasyueInstalled, onAuthChanged,
   onCheckState, onInstallState, undoPlugin, updatePlugin,
-  addToProject, createProject, deleteEngine, epicSyncStatus, installEngine, listEngineJobs, resumeEngine, updateEngine,
+  addToProject, changeEngineParts, createProject, deleteEngine, epicSyncStatus, installEngine, listEngineJobs, resumeEngine, updateEngine,
   type EngineJobInfo, type EpicSyncView,
   type AuthStatus, type CheckStateView, type CheckView, type InstallCandidate, type InstalledEntry, type InstallJobView,
 } from "./api";
@@ -77,6 +77,8 @@ export const doCancel = () => cancelInstall().catch(() => {});
 export const doUpdateEngine = (enginePath: string, name: string) => runJob(() => updateEngine(enginePath), t.motor.updated(name));
 export const doInstallEngine = (appName: string, folder: string, tags: string[]) =>
   runJob(() => installEngine(appName, folder, tags), t.motor.installed(engineLabel(appName)));
+export const doChangeEngineParts = (enginePath: string, name: string, tags: string[]) =>
+  runJob(() => changeEngineParts(enginePath, tags), t.motor.partsChanged(name));
 export const doResumeEngine = (enginePath: string, name: string, isNew: boolean) =>
   runJob(() => resumeEngine(enginePath), isNew ? t.motor.installed(name) : t.motor.updated(name));
 export const doAddToProject = (assetId: string, uprojectPath: string, title: string, project: string) =>

@@ -80,6 +80,7 @@ fn plan(e: &Env) -> EnginePlan {
         removed: vec!["Engine/c".into()],
         item_id: "item58".into(),
         namespace: "ue".into(),
+        old_tags: None,
     }
 }
 
@@ -217,6 +218,7 @@ fn new_engine_commit_creates_item_and_dat() {
             removed: vec![],
             item_id: "item56".into(),
             namespace: "ue".into(),
+            old_tags: None,
         };
         swap_in(&RealFs, &e.epic, &p, |_, _| {}).unwrap();
         assert!(!e.epic.manifests_dir.join(format!("{guid}.item")).exists(), "no Epic mark before commit for a new engine");
@@ -286,4 +288,44 @@ fn failed_rollback_keeps_backup_and_journal_then_recovers() {
     assert_eq!(journal_phase(&e.engine).as_deref(), Some("moving"), "next start retries the rollback");
     assert_eq!(recover_engine(&e.epic, &e.engine), Some("rolled_back"));
     assert_engine_as_before(&e);
+}
+
+const MH: &str = "FC3994348ABE436FA086D7CDF7F980BC";
+const SYM: &str = "CCBE618BE52F4E939F4699846EE0CCA9";
+
+fn tags(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+#[test]
+fn components_after_adds_and_drops_only_proven_parts() {
+    let cur = json!(["1B850664276C402C99DF100AA3929941", SYM]);
+    let out = components_after(&cur, &tags(&["editor_symbols"]), &tags(&["metahuman_content"]));
+    assert_eq!(out, json!(["1B850664276C402C99DF100AA3929941", MH]));
+}
+
+#[test]
+fn components_after_keeps_unknown_and_avoids_duplicates() {
+    let cur = json!([MH, "731B764E6A4C40329312344A2135CCB8"]);
+    let out = components_after(&cur, &tags(&[]), &tags(&["metahuman_content", "ios"]));
+    assert_eq!(out, json!([MH, "731B764E6A4C40329312344A2135CCB8"]));
+}
+
+#[test]
+fn commit_part_change_updates_install_components() {
+    let e = env();
+    let mut p = plan(&e);
+    p.build_version = "5.8.4-1".into();
+    p.install_tags = tags(&["engine_source", "metahuman_content"]);
+    p.old_tags = Some(tags(&["engine_source"]));
+    commit(&e.epic, &p).unwrap();
+    let it = item(&e, G);
+    assert_eq!(it["InstallComponents"], json!([COMPONENTS[0], COMPONENTS[1], MH]));
+}
+
+#[test]
+fn commit_update_without_part_change_keeps_components() {
+    let e = env();
+    commit(&e.epic, &plan(&e)).unwrap();
+    assert_eq!(item(&e, G)["InstallComponents"], json!(COMPONENTS));
 }

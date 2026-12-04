@@ -370,6 +370,7 @@ pub async fn update_engine(app: AppHandle, engine_path: String) -> Result<(), St
             removed: diff.removed,
             item_id: m.item_id.clone(),
             namespace: m.namespace.clone(),
+            old_tags: None,
         };
         engine_swap::save_plan(&plan).map_err(|e| crate::installer::map_io(&e, &root, false))?;
         run_engine(&app2, &m, plan, &title, cancel).await
@@ -632,6 +633,105 @@ pub async fn engine_parts(app: AppHandle, app_name: String) -> Result<PartsView,
     })
 }
 
+/// Part choices for an installed engine: every part in its manifest, on = installed now.
+fn installed_choices(entries: &[FileEntry], chosen: &BTreeSet<String>) -> (Vec<PartChoice>, u64) {
+    let base = entries.iter().filter(|f| f.tags.is_empty()).map(|f| f.size).sum();
+    let parts = part_sizes(entries, &BTreeSet::new())
+        .into_iter()
+        .map(|p| PartChoice { default_on: chosen.contains(&p.tag), tag: p.tag, label: p.label, bytes: p.bytes })
+        .collect();
+    (parts, base)
+}
+
+/// Parts are downloaded with Epic's newest manifest, so the engine must be on that build.
+fn check_same_build(installed: &str, remote: &str) -> Result<(), &'static str> {
+    if installed == remote { Ok(()) } else { Err(texts::ENGINE_UPDATE_FIRST) }
+}
+
+/// "Ret dele" (F6): the parts of an installed engine, with the current ones ticked.
+#[tauri::command]
+pub async fn installed_parts(app: AppHandle, engine_path: String) -> Result<PartsView, String> {
+    let engine = epic_engine(&engine_path)?;
+    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE.to_string())?;
+    let root = engine.path.clone();
+    let r2 = root.clone();
+    let (_, version, entries, chosen) = tauri::async_runtime::spawn_blocking(move || local_state(&r2)).await.map_err(|e| e.to_string())??;
+    let m = match cached_manifest(&app_name) {
+        Some(m) => m,
+        None => {
+            let m = Arc::new(remote_manifest(&app, &app_name, &root).await?);
+            *LAST_MANIFEST.lock().unwrap() = Some(m.clone());
+            m
+        }
+    };
+    check_same_build(&version, &m.build_version)?;
+    let (parts, base_bytes) = installed_choices(&entries, &chosen);
+    Ok(PartsView {
+        build_version: version,
+        parts,
+        base_bytes,
+        free_bytes: procs::free_bytes(&root),
+        default_folder: root,
+        rate_bps: measured_bps().unwrap_or(FALLBACK_BPS),
+    })
+}
+
+/// "Ret dele" (F6): downloads parts that were added, deletes parts that were removed.
+#[tauri::command]
+pub async fn change_engine_parts(app: AppHandle, engine_path: String, tags: Vec<String>) -> Result<(), String> {
+    let engine = epic_engine(&engine_path)?;
+    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE.to_string())?;
+    let title = format!("Retter dele i {}", engine_label(&app_name));
+    let app2 = app.clone();
+    with_job(&app, title.clone(), async move |cancel| {
+        check_editor_closed(&engine)?;
+        check_epic_closed()?;
+        let root = engine.path.clone();
+        running(&app2, &root, &title, "download", 0, 0);
+        let m = match cached_manifest(&app_name) {
+            Some(m) => m,
+            None => Arc::new(remote_manifest(&app2, &app_name, &root).await?),
+        };
+        let new: BTreeSet<String> = tags.into_iter().collect();
+        let (r2, entries) = (root.clone(), m.entries.clone());
+        let new2 = new.clone();
+        let (guid, version, diff, old) = tauri::async_runtime::spawn_blocking(move || {
+            let (guid, version, _, old) = local_state(&r2)?;
+            let d = engine_diff::parts_change(&entries, &old, &new2, |n| r2.join(n).exists()).map_err(|_| texts::INSTALL_BAD_PATH.to_string())?;
+            Ok::<_, String>((guid, version, d, old))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        check_same_build(&version, &m.build_version)?;
+        if old == new {
+            return Err(texts::ENGINE_PARTS_SAME.into());
+        }
+        check_space(&root, space_need(diff.download_bytes, 0))?;
+        let io = |e: std::io::Error| crate::installer::map_io(&e, &root, false);
+        std::fs::create_dir_all(new_manifest_path(&root).parent().unwrap()).map_err(io)?;
+        std::fs::write(new_manifest_path(&root), &m.raw).map_err(io)?;
+        let plan = EnginePlan {
+            engine: root.clone(),
+            guid,
+            app_name: app_name.clone(),
+            build_version: m.build_version.clone(),
+            install_size: m.entries.iter().filter(|f| easyue_core::manifest_tags::wanted(&f.tags, &new)).map(|f| f.size).sum(),
+            install_tags: new.into_iter().collect(),
+            copy_components: false,
+            is_new: false,
+            changed: diff.changed,
+            removed: diff.removed,
+            item_id: m.item_id.clone(),
+            namespace: m.namespace.clone(),
+            old_tags: Some(old.into_iter().collect()),
+        };
+        engine_swap::save_plan(&plan).map_err(io)?;
+        *LAST_MANIFEST.lock().unwrap() = None;
+        run_engine(&app2, &m, plan, &title, cancel).await
+    })
+    .await
+}
+
 /// Free bytes on the drive of `folder` (its nearest existing parent).
 #[tauri::command]
 pub fn free_space(folder: String) -> Option<u64> {
@@ -698,6 +798,7 @@ pub async fn install_engine(app: AppHandle, app_name: String, folder: String, ta
             removed: vec![],
             item_id: m.item_id.clone(),
             namespace: m.namespace.clone(),
+            old_tags: None,
         };
         engine_swap::save_plan(&plan).map_err(io)?;
         // The manifest (hundreds of MB parsed) is not needed after this job.
@@ -932,5 +1033,25 @@ mod tests {
         let got: Vec<(String, String, bool)> = rows.iter().map(|j| (j.app_name.clone(), j.state.clone(), j.can_resume)).collect();
         assert_eq!(got, [("UE_5.5".to_string(), "deleting".to_string(), false), ("UE_5.6".to_string(), "installing".to_string(), false)]);
         assert!(rows.iter().all(|j| j.is_new));
+    }
+
+    fn fe(name: &str, size: u64, tags: &[&str]) -> FileEntry {
+        FileEntry { name: name.into(), sha1: String::new(), size, tags: tags.iter().map(|t| t.to_string()).collect() }
+    }
+
+    #[test]
+    fn installed_choices_marks_current_parts() {
+        let entries = vec![fe("a", 5, &[]), fe("b", 10, &["templates"]), fe("c", 20, &["ios"])];
+        let chosen: BTreeSet<String> = ["templates".to_string()].into();
+        let (parts, base) = installed_choices(&entries, &chosen);
+        assert_eq!(base, 5);
+        let got: Vec<(String, u64, bool)> = parts.iter().map(|p| (p.tag.clone(), p.bytes, p.default_on)).collect();
+        assert_eq!(got, [("ios".to_string(), 20, false), ("templates".to_string(), 10, true)]);
+    }
+
+    #[test]
+    fn parts_change_needs_current_build() {
+        assert_eq!(check_same_build("5.8.4-1", "5.8.5-2"), Err(texts::ENGINE_UPDATE_FIRST));
+        assert_eq!(check_same_build("5.8.5-2", "5.8.5-2"), Ok(()));
     }
 }

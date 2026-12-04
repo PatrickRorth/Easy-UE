@@ -93,3 +93,41 @@ fn case_only_rename_is_not_removed() {
     assert!(d.removed.is_empty(), "removing Foo.dll would delete the new foo.dll");
     assert!(d.changed.is_empty(), "same content, same file on disk");
 }
+
+fn entries() -> Vec<FileEntry> {
+    vec![
+        f("Engine/base.dll", "1", 10, &[]),
+        f("Engine/Source/a.cpp", "2", 20, &["engine_source"]),
+        f("Engine/Binaries/x.pdb", "3", 30, &["editor_symbols"]),
+        f("Engine/Shared/both.txt", "4", 5, &["engine_source", "editor_symbols"]),
+    ]
+}
+
+#[test]
+fn parts_change_adds_only_missing_files_of_new_part() {
+    // Source installed; symbols added. both.txt is already there.
+    let have = |n: &str| n != "Engine/Binaries/x.pdb";
+    let d = parts_change(&entries(), &chosen(&["engine_source"]), &chosen(&["engine_source", "editor_symbols"]), have).unwrap();
+    assert_eq!(d.changed, ["Engine/Binaries/x.pdb"]);
+    assert_eq!(d.download_bytes, 30);
+    assert!(d.removed.is_empty());
+}
+
+#[test]
+fn parts_change_removes_only_files_no_kept_part_needs() {
+    let d = parts_change(&entries(), &chosen(&["engine_source", "editor_symbols"]), &chosen(&["editor_symbols"]), all).unwrap();
+    assert_eq!(d.removed, ["Engine/Source/a.cpp"]);
+    assert!(d.changed.is_empty());
+}
+
+#[test]
+fn parts_change_same_parts_is_empty() {
+    let d = parts_change(&entries(), &chosen(&["engine_source"]), &chosen(&["engine_source"]), all).unwrap();
+    assert!(d.changed.is_empty() && d.removed.is_empty());
+}
+
+#[test]
+fn parts_change_never_removes_base_files() {
+    let d = parts_change(&entries(), &chosen(&["engine_source"]), &chosen(&[]), all).unwrap();
+    assert_eq!(d.removed, ["Engine/Shared/both.txt", "Engine/Source/a.cpp"]);
+}

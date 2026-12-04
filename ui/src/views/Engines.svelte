@@ -5,6 +5,7 @@
   import { showToast } from "../lib/toast.svelte";
   import InstallDialog from "../components/InstallDialog.svelte";
   import EngineInstallDialog from "../components/EngineInstallDialog.svelte";
+  import EnginePartsDialog from "../components/EnginePartsDialog.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import JobCard from "../components/JobCard.svelte";
   import FabLibrary from "../components/FabLibrary.svelte";
@@ -19,6 +20,7 @@
   let noThumb = $state<Record<string, boolean>>({});
   let installFor = $state<Engine | null>(null);
   let installEngineOpen = $state(false);
+  let partsFor = $state<{ path: string; name: string } | null>(null);
   let extra = $state<Record<string, EngineExtra>>({});
   /** "Preview 2" for preview engines, by path. */
   let preview = $state<Record<string, string>>({});
@@ -153,6 +155,7 @@
         {#if extra[sel.path]?.byEasyue}
           <button class="btn ghost" onclick={() => prereqs(sel.path)}>{t.motor.prereqs}</button>
         {/if}
+        <button class="btn ghost" disabled={jobRunning() || !epic.auth.loggedIn} onclick={() => (partsFor = { path: sel.path, name: nameOf(sel) })}>{t.motor.editParts}</button>
         <button class="btn ghost" disabled={jobRunning()} onclick={() => askDelete(nameOf(sel), sel.path)}>{t.motor.delete}</button>
       </div>
     {/if}
@@ -215,6 +218,11 @@
 
 {#if installFor}
   <InstallDialog engine={installFor} onclose={() => (installFor = null)} />
+{/if}
+
+{#if partsFor}
+  {@const pf = partsFor}
+  <EnginePartsDialog enginePath={pf.path} name={pf.name} onclose={() => (partsFor = null)} />
 {/if}
 
 {#if installEngineOpen}

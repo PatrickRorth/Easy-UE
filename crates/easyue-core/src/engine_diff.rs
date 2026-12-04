@@ -66,3 +66,23 @@ pub fn diff(old: &[FileEntry], new: &[FileEntry], chosen: &BTreeSet<String>, exi
     }
     Ok(d)
 }
+
+/// Changing the parts of an installed engine (same build): files of added
+/// parts that are missing get downloaded; files only removed parts need and
+/// that are on disk get deleted. Base files (no tags) are never removed.
+pub fn parts_change(entries: &[FileEntry], old: &BTreeSet<String>, new: &BTreeSet<String>, exists: impl Fn(&str) -> bool) -> Result<EngineDiff, PathError> {
+    let mut d = EngineDiff::default();
+    for f in entries {
+        safe_rel(&f.name)?;
+        let (was, will) = (wanted(&f.tags, old), wanted(&f.tags, new));
+        if will && !exists(&f.name) {
+            d.changed.push(f.name.clone());
+            d.download_bytes += f.size;
+        } else if was && !will && !f.tags.is_empty() && exists(&f.name) {
+            d.removed.push(f.name.clone());
+        }
+    }
+    d.changed.sort();
+    d.removed.sort();
+    Ok(d)
+}

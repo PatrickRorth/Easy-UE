@@ -106,6 +106,8 @@ fn main() {
             engines_job::engine_extra,
             engines_job::free_space,
             engines_job::delete_engine,
+            engines_job::change_engine_parts,
+            engines_job::installed_parts,
             project_job::create_project,
             project_job::create_project_targets,
             commands::list_library,

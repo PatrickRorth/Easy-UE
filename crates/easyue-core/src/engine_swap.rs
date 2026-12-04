@@ -52,6 +52,32 @@ pub struct EnginePlan {
     pub removed: Vec<String>,
     pub item_id: String,
     pub namespace: String,
+    /// F6 "Ret dele": the parts before the change. Some → commit updates the
+    /// proven InstallComponents GUIDs from old_tags to install_tags.
+    #[serde(default)]
+    pub old_tags: Option<Vec<String>>,
+}
+
+/// Part tags whose Epic InstallComponents GUID is proven (seen on real
+/// installs). Other parts have no derivable GUID and are left as they are.
+const PROVEN_COMPONENTS: [(&str, &str); 2] = [
+    ("metahuman_content", "FC3994348ABE436FA086D7CDF7F980BC"),
+    ("editor_symbols", "CCBE618BE52F4E939F4699846EE0CCA9"),
+];
+
+/// InstallComponents after a part change: adds/drops only proven GUIDs, keeps the rest.
+pub fn components_after(current: &Value, old: &[String], new: &[String]) -> Value {
+    let mut out: Vec<Value> = current.as_array().cloned().unwrap_or_default();
+    for (tag, guid) in PROVEN_COMPONENTS {
+        let (was, will) = (old.iter().any(|t| t == tag), new.iter().any(|t| t == tag));
+        let has = out.iter().any(|v| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(guid)));
+        if will && !has {
+            out.push(json!(guid));
+        } else if was && !will {
+            out.retain(|v| !v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(guid)));
+        }
+    }
+    Value::Array(out)
 }
 
 pub fn save_plan(p: &EnginePlan) -> io::Result<()> {
@@ -260,6 +286,9 @@ pub fn commit(epic: &EpicPaths, p: &EnginePlan) -> io::Result<()> {
         ("InstallSize", json!(p.install_size)),
         ("bIsIncompleteInstall", json!(false)),
     ];
+    if let (false, Some(old)) = (p.is_new, &p.old_tags) {
+        fields.push(("InstallComponents", components_after(&item["InstallComponents"], old, &p.install_tags)));
+    }
     if p.is_new {
         let folder = p.engine.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| p.app_name.clone());
         fields.extend([

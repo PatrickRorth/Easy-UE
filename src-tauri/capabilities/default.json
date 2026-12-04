@@ -40,6 +40,8 @@
     "allow-engine-extra",
     "allow-free-space",
     "allow-delete-engine",
+    "allow-change-engine-parts",
+    "allow-installed-parts",
     "allow-create-project",
     "allow-create-project-targets",
     "allow-list-library",
