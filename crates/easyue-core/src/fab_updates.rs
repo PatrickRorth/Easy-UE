@@ -16,6 +16,10 @@ pub struct LibraryAsset {
     pub versions: Vec<LibraryVersion>,
     /// Fab's distribution method, e.g. "plugin" or "asset-pack" ("" if unknown).
     pub distribution: String,
+    /// Fab category names, e.g. "Environments".
+    pub categories: Vec<String>,
+    /// A picture of the product (thumbnail when Fab has one).
+    pub image: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

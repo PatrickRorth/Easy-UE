@@ -267,3 +267,6 @@ export const onFabInstall = (f: (listingId: string) => void): Promise<UnlistenFn
 
 // F6
 export const enginePreview = (enginePath: string) => invoke<string | null>("engine_preview", { enginePath });
+export type LibKind = "plugin" | "assetPack" | "project" | "other";
+export type LibItem = { assetId: string; title: string; kind: LibKind; categories: string[]; image: string | null; url: string; windows: boolean; engines: string[] };
+export const listLibrary = () => invoke<LibItem[]>("list_library");

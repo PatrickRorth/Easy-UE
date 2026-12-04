@@ -122,3 +122,9 @@ pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, Strin
     update_settings(|s| s.autostart = Some(enabled))?;
     Ok(al.is_enabled().unwrap_or(enabled))
 }
+
+/// The whole Fab library from the last check, one row per product (F6).
+#[tauri::command]
+pub async fn list_library(app: tauri::AppHandle) -> Vec<easyue_core::library_view::LibItem> {
+    easyue_core::library_view::library_view(&crate::checker::last_library(&app).await)
+}

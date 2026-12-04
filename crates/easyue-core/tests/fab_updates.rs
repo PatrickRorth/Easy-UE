@@ -30,6 +30,8 @@ fn asset(title: &str, legacy: Option<&str>, versions: Vec<LibraryVersion>) -> Li
         url: format!("https://www.fab.com/listings/{title}"),
         versions,
         distribution: String::new(),
+        categories: vec![],
+        image: None,
     }
 }
 

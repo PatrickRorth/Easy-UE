@@ -16,6 +16,8 @@ pub fn to_library_assets(items: &[FabAsset]) -> Vec<LibraryAsset> {
             title: a.title.clone(),
             url: a.url.clone(),
             distribution: a.distribution_method.clone(),
+            categories: a.categories.iter().filter_map(|c| c.name.clone()).collect(),
+            image: a.images.iter().find(|i| i.type_field.eq_ignore_ascii_case("thumbnail")).or(a.images.first()).map(|i| i.url.clone()),
             versions: a
                 .project_versions
                 .iter()

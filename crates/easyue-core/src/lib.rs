@@ -20,3 +20,4 @@ pub mod install_folder;
 pub mod fab_page;
 pub mod project_add;
 pub mod preview;
+pub mod library_view;

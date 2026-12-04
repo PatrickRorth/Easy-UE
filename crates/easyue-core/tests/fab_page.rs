@@ -17,6 +17,8 @@ fn asset(windows: bool) -> LibraryAsset {
             builds: vec![(if windows { "Windows" } else { "Mac" }.into(), "1.0".into())],
         }],
         distribution: String::new(),
+        categories: vec![],
+        image: None,
     }
 }
 
