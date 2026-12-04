@@ -17,10 +17,10 @@ Brugeren vil se Fab, købe og surfe normalt **og installere derfra, ligesom Fab 
    - **Asset pack:** "Tilføj til projekt…" (nyt, pkt. 5.5).
 3. **Køb opdages hurtigt:** trykker brugeren "Add to My Library" eller køber, ser bjælken det inden for ca. 15 sekunder uden at brugeren gør noget.
 4. **Epic holdes opdateret** for plugins, som i F3/F4 (stående regel: det EasyUE gør, skal også ske i den normale launcher).
-5. **Navigation:** tilbage, frem, genindlæs og "Forsiden" i bjælken. Links, der fører væk fra Fab/Epic, åbnes i brugerens normale browser.
+5. **Fabs egen knap (løsning B, tilføjet efter spiken, brugeren: "Yes, add it"):** når brugeren trykker Fabs egen installationsknap, fanger EasyUE launcher-linket `…://fab/plugins/egl/listings/<uuid>`, stopper det (Epic-launcheren åbnes ikke) og åbner samme dialog som bjælkens knap for den vare. Ukendt eller ikke-ejet vare: bjælken viser sin normale tekst. Andre launcher-links stoppes også og ignoreres.
+6. **Navigation:** tilbage, frem, genindlæs og "Forsiden" i bjælken. Links, der fører væk fra Fab/Epic, åbnes i brugerens normale browser.
 
 **Ikke-mål**
-- Løsning B: at fange Fabs egen installationsknap. Kan lægges oven på senere, hvis en test viser, at det kan gøres sikkert.
 - Andre formater end Unreal Engine (fx FBX, Blender, Quixel-download til disk). Bjælken siger da "Kan ikke installeres fra EasyUE" og intet andet.
 - Fortryd for asset packs. EasyUE gemmer dog en liste over tilføjede filer (pkt. 5.5), så fortryd kan bygges senere.
 - At EasyUE selv køber eller kalder Fabs køb-API (hovedspec: køb sker kun på fab.com).
@@ -38,10 +38,10 @@ Brugeren vil se Fab, købe og surfe normalt **og installere derfra, ligesom Fab 
 | | Løsning | Fordel | Ulempe |
 |---|---|---|---|
 | **A (valgt)** | EasyUE's egen bjælke over fab.com. Bjælken kender produktsiden ud fra adressen og slår den op i brugerens bibliotek | Afhænger ikke af Fabs knapper. Virker, selvom Fab ændrer sin side | Installationsknappen sidder i EasyUE's bjælke, ikke i Fabs side |
-| B | Fang Fabs egen installationsknap og led den til EasyUE | Føles mest som launcheren | Udokumenteret. Skal findes ved forsøg logget ind og kan ændres af Fab uden varsel |
+| **B (tilføjet oven på A)** | Fang Fabs egen installationsknap og led den til EasyUE | Føles mest som launcheren | Udokumenteret link; kan ændres af Fab. A virker stadig, hvis B holder op med at virke |
 | C | Fab i den normale browser | Ingen kode | Intet login i EasyUE og ingen installation. Udelukket |
 
-**Brugerens valg:** A.
+**Brugerens valg:** A, og efter spiken også B.
 
 **Brugerens godkendelse (2026-12-04):** EasyUE må skrive asset packs i et projekts `Content`-mappe på disse vilkår: kun når brugeren selv vælger projektet, kun nye filer (aldrig overskrive), og projekter under G:\FAB vises aldrig.
 
