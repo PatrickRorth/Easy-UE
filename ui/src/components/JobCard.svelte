@@ -34,7 +34,7 @@
   });
 </script>
 
-{#if job.kind === "running" && job.job === "engine"}
+{#if job.kind === "running" && (job.job === "engine" || job.job === "project")}
   <div class="card">
     <div class="top">
       <b>{job.title}</b>

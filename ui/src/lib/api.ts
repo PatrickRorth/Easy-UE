@@ -129,7 +129,7 @@ export const openUrl = (url: string) => openerOpenUrl(url);
 
 export type InstallJobView =
   | { kind: "idle" }
-  | { kind: "running"; enginePath: string; folder: string; title: string; doneBytes: number; totalBytes: number; job: "plugin" | "engine"; phase: "download" | "swap" | "finish" | "delete" }
+  | { kind: "running"; enginePath: string; folder: string; title: string; doneBytes: number; totalBytes: number; job: "plugin" | "engine" | "project"; phase: "download" | "swap" | "finish" | "delete" | "copy" }
   | { kind: "failed"; title: string; message: string }
   | { kind: "done"; title: string; buildVersion: string };
 
@@ -225,3 +225,41 @@ export const deleteEngine = (enginePath: string) => invoke<void>("delete_engine"
 export const engineExtra = (enginePath: string) => invoke<EngineExtra>("engine_extra", { enginePath });
 export const epicSyncStatus = () => invoke<EpicSyncView>("epic_sync_status");
 export const freeSpace = (folder: string) => invoke<number | null>("free_space", { folder });
+
+// ---- F5: Fab store ----
+
+export type BarState =
+  | "noProduct"
+  | "notOwned"
+  | "notFoundAfterWait"
+  | "needLogin"
+  | "libraryDown"
+  | "checking"
+  | "canInstallPlugin"
+  | "canAddToProject"
+  | "notInstallable";
+
+export interface FabBar {
+  state: BarState;
+  assetId: string | null;
+  title: string | null;
+}
+
+export interface AddTarget {
+  name: string;
+  uprojectPath: string;
+  engineVersion: string | null;
+  fits: boolean;
+  packVersion: string | null;
+  alreadyAdded: boolean;
+}
+
+export const fabShow = (x: number, y: number, w: number, h: number) => invoke<void>("fab_show", { x, y, w, h });
+export const fabHide = () => invoke<void>("fab_hide");
+export const fabNav = (action: "back" | "forward" | "reload" | "home") => invoke<void>("fab_nav", { action });
+export const fabCurrentUrl = () => invoke<string | null>("fab_current_url");
+export const fabBar = (url: string, waitedOut: boolean) => invoke<FabBar>("fab_bar", { url, waitedOut });
+export const listAddTargets = (assetId: string) => invoke<AddTarget[]>("list_add_targets", { assetId });
+export const addToProject = (assetId: string, uprojectPath: string) => invoke<void>("add_to_project", { assetId, uprojectPath });
+export const onFabPage = (f: (url: string) => void): Promise<UnlistenFn> => listen<string>("fab-page", (e) => f(e.payload));
+export const onFabInstall = (f: (listingId: string) => void): Promise<UnlistenFn> => listen<string>("fab-install", (e) => f(e.payload));
