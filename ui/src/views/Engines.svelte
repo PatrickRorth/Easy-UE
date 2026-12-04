@@ -7,6 +7,8 @@
   import EngineInstallDialog from "../components/EngineInstallDialog.svelte";
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import JobCard from "../components/JobCard.svelte";
+  import FabLibrary from "../components/FabLibrary.svelte";
+  import { isOpen, setOpen, type Section } from "../lib/collapse";
   import { doDeleteEngine, doResumeEngine, doUndo, doUpdateEngine, engineLabel, epic, jobRunning, jobs } from "../lib/updates.svelte";
 
   let engines = $state<Engine[] | null>(null);
@@ -20,6 +22,11 @@
   let extra = $state<Record<string, EngineExtra>>({});
   /** "Preview 2" for preview engines, by path. */
   let preview = $state<Record<string, string>>({});
+  let open = $state({ plugins: isOpen("plugins"), library: isOpen("library") });
+  function toggle(s: Section) {
+    open[s] = !open[s];
+    setOpen(s, open[s]);
+  }
   /** The delete waiting for confirmation: name, folder and size (null while measuring). */
   let confirmDelete = $state<{ name: string; path: string; bytes: number | null } | null>(null);
 
@@ -152,7 +159,10 @@
 
     {#if selected}
       <div class="view-head sub">
-        <h2>{t.engines.plugins} <span class="muted">· UE {selected.version}</span></h2>
+        <button class="fold" aria-expanded={open.plugins} onclick={() => toggle("plugins")}>
+          <span class="caret">{open.plugins ? "▾" : "▸"}</span>
+          <h2>{t.engines.plugins} <span class="muted">· UE {selected.version}</span></h2>
+        </button>
         <span class="head-right">
           {#if plugins}<span class="muted">{t.engines.pluginCount(plugins.length)}</span>{/if}
           {#if selected.source === "Launcher"}
@@ -160,34 +170,46 @@
           {/if}
         </span>
       </div>
-      {#if plugins === null}
+      {#if !open.plugins}
+        <!-- folded -->
+      {:else if plugins === null}
         <p class="empty">…</p>
       {:else if plugins.length === 0}
         <p class="empty">{t.engines.noPlugins}</p>
       {:else}
-        <ul>
+        <ul class="pgrid">
           {#each plugins as p (p.folderName)}
-            <li title={p.path}>
+            <li class="pcard" title={p.path}>
               <div class="thumb">
                 {#if p.thumbnailUrl && !noThumb[p.folderName]}
                   <img src={p.thumbnailUrl} alt="" loading="lazy" onerror={() => (noThumb[p.folderName] = true)} />
                 {/if}
               </div>
-              <div class="name">
-                {p.displayName}
-                <small>{p.createdBy ?? ""}</small>
-              </div>
-              {#if p.versionName}<span class="badge">v{p.versionName}</span>{/if}
-              <span class="badge" class:accent={p.isFab}>{p.isFab ? t.engines.fab : t.engines.local}</span>
+              <div class="pinfo">
+                <div class="name">{p.displayName}</div>
+                <small class="muted">{p.createdBy ?? ""}</small>
+                <div class="pmeta">
+                  {#if p.versionName}<span class="badge">v{p.versionName}</span>{/if}
+                  <span class="badge" class:accent={p.isFab}>{p.isFab ? t.engines.fab : t.engines.local}</span>
               {#if p.canUndo && selected}
                 {@const enginePath = selected.path}
                 <button class="btn ghost small" disabled={jobRunning()} onclick={() => doUndo(enginePath, p.folderName)}>{t.install.undo}</button>
               {/if}
+                </div>
+              </div>
             </li>
           {/each}
         </ul>
       {/if}
     {/if}
+
+    <div class="view-head sub lib">
+      <button class="fold" aria-expanded={open.library} onclick={() => toggle("library")}>
+        <span class="caret">{open.library ? "▾" : "▸"}</span>
+        <h2>{t.lib.title}</h2>
+      </button>
+    </div>
+    {#if open.library}<FabLibrary />{/if}
   {/if}
 </section>
 
@@ -232,11 +254,19 @@
   .head-right { display: flex; align-items: center; gap: 12px; }
   .small { padding: 2px 8px; font-size: 11px; }
   .sub h2 { font-size: 14px; font-weight: 600; margin: 0; }
-  ul { list-style: none; margin: 0; padding: 0; }
-  li { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border-radius: var(--radius); }
-  li:hover { background: var(--hover); }
-  .thumb { width: 44px; height: 28px; border-radius: 5px; overflow: hidden; background: var(--border); flex: none; }
+  .fold { display: flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; padding: 0; cursor: pointer; }
+  .caret { color: var(--muted); width: 12px; font-size: 12px; }
+  .lib { margin-top: 28px; }
+  .pgrid {
+    list-style: none; margin: 0; padding: 0;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px;
+  }
+  .pcard { background: var(--sidebar); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+  .pcard:hover { border-color: var(--accent); }
+  .thumb { aspect-ratio: 16 / 9; background: var(--border); overflow: hidden; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .name small { display: block; color: var(--muted); font-size: 11px; }
+  .pinfo { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .pinfo small { font-size: 11px; }
+  .name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pmeta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 </style>
