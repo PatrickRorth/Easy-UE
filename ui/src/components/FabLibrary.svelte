@@ -138,7 +138,7 @@
   .card:hover { border-color: var(--accent); }
   .thumb { position: relative; aspect-ratio: 16 / 9; background: var(--border); }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .kind { position: absolute; left: 6px; top: 6px; background: rgba(0, 0, 0, 0.65); }
+  .kind { position: absolute; left: 6px; top: 6px; background: rgba(0, 0, 0, 0.82); color: #fff; font-weight: 600; border-color: rgba(255, 255, 255, 0.25); }
   .info { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
   .name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .info small { font-size: 11px; }
