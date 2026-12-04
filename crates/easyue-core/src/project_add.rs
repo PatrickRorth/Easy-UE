@@ -1,0 +1,254 @@
+//! "Tilføj til projekt": copies an asset pack's `Content` files into a
+//! project the user picked. Only new files are written, an existing file is
+//! never overwritten, and projects under G:\FAB are never touched. What
+//! EasyUE added is kept in `%APPDATA%\EasyUE\project-adds.json`, never in
+//! the project.
+
+use crate::fab_updates::LibraryVersion;
+use crate::json::read_json;
+use crate::model::normalize_path;
+use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+/// G:\FAB and everything under it (finished projects, never touched).
+pub fn is_protected(path: &Path) -> bool {
+    let p = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    let p = p.trim_end_matches('\\');
+    p == r"g:\fab" || p.starts_with(r"g:\fab\")
+}
+
+/// "UE_5.10" -> (5, 10)
+fn ue_version(s: &str) -> Option<(u32, u32)> {
+    let (a, b) = s.strip_prefix("UE_")?.split_once('.')?;
+    Some((a.parse().ok()?, b.parse().ok()?))
+}
+
+/// "5.8" or "5.8.1" -> (5, 8)
+fn mm(s: &str) -> Option<(u32, u32)> {
+    let mut it = s.split('.');
+    Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+}
+
+fn has_windows(v: &LibraryVersion) -> bool {
+    v.builds.iter().any(|(p, _)| p.eq_ignore_ascii_case("windows"))
+}
+
+/// The pack version to add: newest engine version ≤ the project's; if none,
+/// the oldest above it; unknown project = newest. Windows builds only.
+pub fn pick_version<'a>(versions: &'a [LibraryVersion], project_mm: Option<&str>) -> Option<&'a LibraryVersion> {
+    let mut all: Vec<((u32, u32), &LibraryVersion)> = versions
+        .iter()
+        .filter(|v| has_windows(v))
+        .flat_map(|v| v.engine_versions.iter().filter_map(|e| ue_version(e)).map(move |e| (e, v)))
+        .collect();
+    all.sort_by_key(|(e, _)| *e);
+    match project_mm.and_then(mm) {
+        None => all.last().map(|(_, v)| *v),
+        Some(p) => all.iter().rev().find(|(e, _)| *e <= p).or_else(|| all.iter().find(|(e, _)| *e > p)).map(|(_, v)| *v),
+    }
+}
+
+/// The version lists the project's engine exactly.
+pub fn fits(v: &LibraryVersion, project_mm: &str) -> bool {
+    let want = mm(project_mm);
+    want.is_some() && v.engine_versions.iter().any(|e| ue_version(e) == want)
+}
+
+/// The engine version a pick was made for, e.g. "5.4" (the one ≤ project, or the lowest).
+pub fn pack_version_label(v: &LibraryVersion, project_mm: Option<&str>) -> Option<String> {
+    let mut es: Vec<(u32, u32)> = v.engine_versions.iter().filter_map(|e| ue_version(e)).collect();
+    es.sort();
+    let p = project_mm.and_then(mm);
+    let e = match p {
+        Some(p) => es.iter().rev().find(|e| **e <= p).or(es.first()),
+        None => es.last(),
+    }?;
+    Some(format!("{}.{}", e.0, e.1))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddFile {
+    pub rel: PathBuf,
+    pub sha1: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectAddRecord {
+    /// The project folder (where the `.uproject` is).
+    pub project: PathBuf,
+    pub asset_id: String,
+    pub title: String,
+    pub build_version: String,
+    /// "adding" while files are copied, "done" after.
+    pub state: String,
+    pub files: Vec<AddFile>,
+    pub added_at: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProjectAdds {
+    pub adds: Vec<ProjectAddRecord>,
+}
+
+impl ProjectAdds {
+    /// Missing or broken file = empty list.
+    pub fn load(path: &Path) -> Self {
+        read_json(path).unwrap_or_default()
+    }
+
+    /// Temp file + rename.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let json = serde_json::to_string_pretty(self).map_err(io::Error::other)?;
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        std::fs::write(&tmp, json)?;
+        std::fs::rename(&tmp, path).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })
+    }
+
+    pub fn has(&self, project: &Path, asset_id: &str) -> bool {
+        let want = normalize_path(project);
+        self.adds.iter().any(|r| normalize_path(&r.project) == want && r.asset_id.eq_ignore_ascii_case(asset_id))
+    }
+}
+
+/// `%APPDATA%\EasyUE\project-adds.json`
+pub fn default_adds_path() -> PathBuf {
+    dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("EasyUE").join("project-adds.json")
+}
+
+#[derive(Debug)]
+pub enum AddError {
+    /// Files already in the project with other content.
+    Conflict(Vec<PathBuf>),
+    AlreadyAdded,
+    Io(io::Error),
+}
+
+impl From<io::Error> for AddError {
+    fn from(e: io::Error) -> Self {
+        AddError::Io(e)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddPlan {
+    pub copy: Vec<AddFile>,
+    pub skipped: usize,
+}
+
+fn sha1_file(path: &Path) -> io::Result<String> {
+    let mut f = std::fs::File::open(path)?;
+    let mut h = Sha1::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Which staged files are new to the project. Same content = skipped; other
+/// content = conflict (all conflicts are listed, nothing is planned).
+pub fn plan_add(staging: &Path, rels: &[PathBuf], project_dir: &Path) -> Result<AddPlan, AddError> {
+    let mut copy = Vec::new();
+    let mut conflicts = Vec::new();
+    let mut skipped = 0;
+    for rel in rels {
+        let hash = sha1_file(&staging.join(rel))?;
+        let dest = project_dir.join(rel);
+        if !dest.exists() {
+            copy.push(AddFile { rel: rel.clone(), sha1: hash });
+        } else if dest.is_file() && sha1_file(&dest)? == hash {
+            skipped += 1;
+        } else {
+            conflicts.push(rel.clone());
+        }
+    }
+    if conflicts.is_empty() {
+        Ok(AddPlan { copy, skipped })
+    } else {
+        Err(AddError::Conflict(conflicts))
+    }
+}
+
+fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
+    if let Some(d) = to.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let mut src = std::fs::File::open(from)?;
+    let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    io::copy(&mut src, &mut dst).inspect_err(|_| {
+        drop(std::fs::remove_file(to));
+    })?;
+    dst.sync_all()
+}
+
+/// Copies the plan's files. The record is saved as "adding" first (so a
+/// crash can be cleaned up), then "done". On failure the files copied so far
+/// are removed and the record is dropped: the project is as before.
+pub fn commit_add(staging: &Path, project_dir: &Path, plan: &AddPlan, mut record: ProjectAddRecord, adds_path: &Path) -> Result<(), AddError> {
+    let mut adds = ProjectAdds::load(adds_path);
+    if adds.has(&record.project, &record.asset_id) {
+        return Err(AddError::AlreadyAdded);
+    }
+    record.state = "adding".into();
+    record.files = plan.copy.clone();
+    adds.adds.push(record);
+    adds.save(adds_path)?;
+    let mut done: Vec<PathBuf> = Vec::new();
+    for f in &plan.copy {
+        let to = project_dir.join(&f.rel);
+        if let Err(e) = copy_new(&staging.join(&f.rel), &to) {
+            for p in &done {
+                let _ = std::fs::remove_file(p);
+            }
+            adds.adds.pop();
+            let _ = adds.save(adds_path);
+            return Err(AddError::Io(e));
+        }
+        done.push(to);
+    }
+    if let Some(r) = adds.adds.last_mut() {
+        r.state = "done".into();
+    }
+    adds.save(adds_path)?;
+    Ok(())
+}
+
+/// After a crash: for every record still "adding", deletes the files that
+/// still have EasyUE's content (anything else is the user's and stays), then
+/// drops the record. Returns how many records were cleaned up.
+pub fn recover_adds(adds_path: &Path) -> usize {
+    let mut adds = ProjectAdds::load(adds_path);
+    let before = adds.adds.len();
+    adds.adds.retain(|r| {
+        if r.state == "done" {
+            return true;
+        }
+        for f in &r.files {
+            let p = r.project.join(&f.rel);
+            if sha1_file(&p).is_ok_and(|h| h == f.sha1) {
+                let _ = std::fs::remove_file(&p);
+            }
+        }
+        false
+    });
+    let cleaned = before - adds.adds.len();
+    if cleaned > 0 {
+        let _ = adds.save(adds_path);
+    }
+    cleaned
+}
