@@ -32,17 +32,17 @@
   });
 
   async function refreshBar() {
-    if (!url) return;
-    try {
-      bar = await fabBar(url, waitedOut);
-    } catch {
-      bar = null;
-    }
+    const u = url;
+    if (!u) return;
+    const b = await fabBar(u, waitedOut).catch(() => null);
+    // A slow answer for a page the user already left is dropped.
+    if (u === url) bar = b;
   }
 
   function setUrl(u: string) {
     if (u === url) return;
     url = u;
+    bar = null;
     polls = 0;
     waitedOut = false;
     lastPoll = Date.now();
@@ -115,6 +115,7 @@
       case "needLogin": return t.fab.bar.needLogin;
       case "libraryDown": return t.fab.bar.libraryDown;
       case "checking": return t.fab.bar.checking;
+      case "kindFailed": return t.fab.bar.kindFailed;
       case "canInstallPlugin":
       case "canAddToProject": return t.fab.bar.owned;
       case "notInstallable": return t.fab.bar.notInstallable;
@@ -133,6 +134,7 @@
       {#if bar?.title}<b>{bar.title}</b>{/if}
       <span class="muted">{status ?? text}</span>
       {#if !status && job.kind === "failed"}<span class="err">{t.fab.bar.failed(job.message)}</span>{/if}
+      {#if !status && job.kind === "done"}<span class="ok">{t.fab.bar.done(job.title)}</span>{/if}
     </div>
     {#if bar?.state === "canInstallPlugin"}
       <button class="btn" disabled={job.kind === "running"} onclick={() => openFor(bar)}>{t.fab.bar.installPlugin}</button>
@@ -158,5 +160,6 @@
   .icon { padding: 4px 8px; }
   .info { flex: 1; min-width: 0; display: flex; gap: 10px; align-items: baseline; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-left: 6px; }
   .err { color: #e5866b; overflow: hidden; text-overflow: ellipsis; }
+  .ok { color: #7fc98f; overflow: hidden; text-overflow: ellipsis; }
   .slot { flex: 1; min-height: 0; }
 </style>

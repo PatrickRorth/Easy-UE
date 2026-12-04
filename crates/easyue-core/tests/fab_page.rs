@@ -20,7 +20,7 @@ fn asset(windows: bool) -> LibraryAsset {
 }
 
 fn input<'a>(a: Option<&'a LibraryAsset>, kind: Option<PackageKind>) -> BarInput<'a> {
-    BarInput { listing: Some(ID), logged_in: true, library_ok: true, asset: a, kind, waited_out: false }
+    BarInput { listing: Some(ID), logged_in: true, library_ok: true, asset: a, kind, waited_out: false, kind_failed: false }
 }
 
 #[test]
@@ -115,4 +115,12 @@ fn bar_owned_by_kind() {
     assert_eq!(bar_state(&input(Some(&a), Some(PackageKind::AssetPack))), BarState::CanAddToProject);
     assert_eq!(bar_state(&input(Some(&a), Some(PackageKind::Plugin))), BarState::CanInstallPlugin);
     assert_eq!(bar_state(&input(Some(&a), Some(PackageKind::Project))), BarState::NotInstallable);
+}
+
+#[test]
+fn bar_kind_lookup_failed() {
+    let a = asset(true);
+    let mut i = input(Some(&a), None);
+    i.kind_failed = true;
+    assert_eq!(bar_state(&i), BarState::KindFailed);
 }

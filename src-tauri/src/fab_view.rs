@@ -6,12 +6,15 @@ use crate::auth::AuthState;
 use crate::checker::{self, CheckStatus};
 use crate::token_store;
 use easyue_core::fab_page::{bar_state, find_asset, is_launcher_link, launcher_listing_id, listing_id, BarInput, BarState};
-use easyue_core::install_paths::{PackageKind, PathError};
+use easyue_core::install_paths::PackageKind;
 use easyue_core::project_add::pick_version;
 use easyue_epic::download::{self, DownloadError};
+use easyue_epic::EpicError;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::webview::{NewWindowResponse, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Url, WebviewUrl};
 use tauri_plugin_opener::OpenerExt;
@@ -82,11 +85,30 @@ fn clean(u: &Url) -> String {
     u.to_string()
 }
 
-#[derive(Default)]
 pub struct FabState {
     /// artifact id -> what its download is.
     kinds: Mutex<HashMap<String, PackageKind>>,
     pending: Mutex<HashSet<String>>,
+    /// artifact id -> when the last lookup failed (retried after a minute).
+    failed: Mutex<HashMap<String, Instant>>,
+    /// Last known login state (used while a check holds the session lock).
+    logged_in: AtomicBool,
+    /// What the UI wants: Fab view shown or hidden.
+    visible: AtomicBool,
+    creating: tokio::sync::Mutex<()>,
+}
+
+impl Default for FabState {
+    fn default() -> Self {
+        Self {
+            kinds: Mutex::default(),
+            pending: Mutex::default(),
+            failed: Mutex::default(),
+            logged_in: AtomicBool::new(true),
+            visible: AtomicBool::new(false),
+            creating: tokio::sync::Mutex::new(()),
+        }
+    }
 }
 
 fn open_external(app: &AppHandle, url: &str) {
@@ -132,34 +154,42 @@ fn builder(app: &AppHandle) -> WebviewBuilder<tauri::Wry> {
 }
 
 /// Shows the Fab view at this spot (logical pixels), creating it the first time.
+/// The wanted visibility is kept in `FabState.visible`; every main-thread step
+/// applies the latest wish, so a hide that arrives first still wins.
 #[tauri::command]
 pub async fn fab_show(app: AppHandle, x: f64, y: f64, w: f64, h: f64) -> Result<(), String> {
     let (w, h) = (w.max(50.0), h.max(50.0));
-    if app.get_webview(FAB_WEBVIEW).is_none() {
-        let win = app.get_window("main").ok_or("hovedvinduet mangler")?;
-        win.add_child(builder(&app), LogicalPosition::new(x, y), LogicalSize::new(w, h)).map_err(|e| e.to_string())?;
-        return Ok(());
+    let st = app.state::<FabState>();
+    st.visible.store(true, Ordering::SeqCst);
+    {
+        let _creating = st.creating.lock().await;
+        if app.get_webview(FAB_WEBVIEW).is_none() {
+            let win = app.get_window("main").ok_or("hovedvinduet mangler")?;
+            win.add_child(builder(&app), LogicalPosition::new(x, y), LogicalSize::new(w, h)).map_err(|e| e.to_string())?;
+        }
     }
     let a = app.clone();
     app.run_on_main_thread(move || {
         if let Some(wv) = a.get_webview(FAB_WEBVIEW) {
             let _ = wv.set_position(LogicalPosition::new(x, y));
             let _ = wv.set_size(LogicalSize::new(w, h));
-            let _ = wv.show();
+            apply_visible(&a);
         }
     })
     .map_err(|e| e.to_string())
 }
 
+fn apply_visible(app: &AppHandle) {
+    if let Some(wv) = app.get_webview(FAB_WEBVIEW) {
+        let _ = if app.state::<FabState>().visible.load(Ordering::SeqCst) { wv.show() } else { wv.hide() };
+    }
+}
+
 #[tauri::command]
 pub fn fab_hide(app: AppHandle) -> Result<(), String> {
+    app.state::<FabState>().visible.store(false, Ordering::SeqCst);
     let a = app.clone();
-    app.run_on_main_thread(move || {
-        if let Some(wv) = a.get_webview(FAB_WEBVIEW) {
-            let _ = wv.hide();
-        }
-    })
-    .map_err(|e| e.to_string())
+    app.run_on_main_thread(move || apply_visible(&a)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -198,11 +228,19 @@ pub struct FabBar {
     pub title: Option<String>,
 }
 
-/// What the install bar should show for this address.
+/// What the install bar should show for this address. Never waits for the
+/// session lock (a running check holds it), so the bar follows page changes.
 #[tauri::command]
 pub async fn fab_bar(app: AppHandle, url: String, waited_out: bool) -> Result<FabBar, String> {
     let listing = listing_id(&url);
-    let logged_in = app.state::<AuthState>().session.lock().await.is_some();
+    let st = app.state::<FabState>();
+    let logged_in = match app.state::<AuthState>().session.try_lock() {
+        Ok(g) => {
+            st.logged_in.store(g.is_some(), Ordering::SeqCst);
+            g.is_some()
+        }
+        Err(_) => st.logged_in.load(Ordering::SeqCst),
+    };
     let library_ok = {
         let v = checker::view(&app).await;
         v.last_success.is_some() || !matches!(v.status, CheckStatus::Failed { .. })
@@ -210,14 +248,29 @@ pub async fn fab_bar(app: AppHandle, url: String, waited_out: bool) -> Result<Fa
     let lib = checker::last_library(&app).await;
     let asset = listing.as_deref().and_then(|id| find_asset(&lib, id));
     let artifact = asset.and_then(|a| pick_version(&a.versions, None)).map(|v| v.artifact_id.clone());
-    let kind = artifact.as_ref().and_then(|art| app.state::<FabState>().kinds.lock().unwrap().get(art).copied());
-    if let (Some(a), Some(art), None) = (asset, &artifact, kind) {
-        if logged_in {
-            spawn_kind_lookup(&app, art.clone(), a.namespace.clone(), a.asset_id.clone());
-        }
+    let kind = artifact.as_ref().and_then(|art| st.kinds.lock().unwrap().get(art).copied());
+    let kind_failed = artifact.as_ref().is_some_and(|art| recently_failed(st.failed.lock().unwrap().get(art).copied(), Instant::now()));
+    if let (Some(a), Some(art), None, false, true) = (asset, &artifact, kind, kind_failed, logged_in) {
+        spawn_kind_lookup(&app, art.clone(), a.namespace.clone(), a.asset_id.clone());
     }
-    let state = bar_state(&BarInput { listing: listing.as_deref(), logged_in, library_ok, asset, kind, waited_out });
+    let state = bar_state(&BarInput { listing: listing.as_deref(), logged_in, library_ok, asset, kind, waited_out, kind_failed });
     Ok(FabBar { state, asset_id: asset.map(|a| a.asset_id.clone()), title: asset.map(|a| a.title.clone()) })
+}
+
+/// A network or login problem is retried later (None); any other error means
+/// EasyUE cannot install the item (Unknown).
+fn kind_from(r: Result<PackageKind, &DownloadError>) -> Option<PackageKind> {
+    match r {
+        Ok(k) => Some(k),
+        Err(DownloadError::Network(_)) | Err(DownloadError::Epic(EpicError::Network(_))) | Err(DownloadError::Epic(EpicError::LoginFailed)) => None,
+        Err(_) => Some(PackageKind::Unknown),
+    }
+}
+
+const KIND_RETRY: Duration = Duration::from_secs(60);
+
+fn recently_failed(at: Option<Instant>, now: Instant) -> bool {
+    at.is_some_and(|t| now.duration_since(t) < KIND_RETRY)
 }
 
 /// Fetches the manifest once to learn whether an item is a plugin or an asset pack.
@@ -232,23 +285,25 @@ fn spawn_kind_lookup(app: &AppHandle, artifact: String, namespace: String, asset
             let mut guard = auth.session.lock().await;
             match guard.as_mut() {
                 None => None,
-                Some(session) => {
-                    if easyue_epic::refresh(session).await.is_ok() {
+                Some(session) => match easyue_epic::refresh(session).await {
+                    Err(_) => None,
+                    Ok(()) => {
                         let _ = token_store::save(&session.saved_json());
-                        match download::prepare(session, &artifact, &namespace, &asset_id).await {
-                            Ok(p) => Some(p.kind),
-                            Err(DownloadError::BadPath(PathError::NotInstallable)) | Err(DownloadError::BadPath(_)) => Some(PackageKind::Unknown),
-                            Err(_) => None,
-                        }
-                    } else {
-                        None
+                        let r = download::prepare(session, &artifact, &namespace, &asset_id).await;
+                        kind_from(r.as_ref().map(|p| p.kind))
                     }
-                }
+                },
             }
         };
         let st = app.state::<FabState>();
-        if let Some(k) = kind {
-            st.kinds.lock().unwrap().insert(artifact.clone(), k);
+        match kind {
+            Some(k) => {
+                st.kinds.lock().unwrap().insert(artifact.clone(), k);
+                st.failed.lock().unwrap().remove(&artifact);
+            }
+            None => {
+                st.failed.lock().unwrap().insert(artifact.clone(), Instant::now());
+            }
         }
         st.pending.lock().unwrap().remove(&artifact);
     });
@@ -267,13 +322,10 @@ pub fn clear_web_login(app: &AppHandle) {
         }
     });
 }
-
-
-
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use easyue_core::install_paths::PathError;
 
     const LINK: &str = "com.epicgames.launcher://fab/plugins/egl/listings/6e79a6ea-cc70-4588-b612-bf27042d2e72";
 
@@ -305,6 +357,26 @@ mod tests {
     #[test]
     fn mail_links_go_to_windows() {
         assert_eq!(nav_decision("mailto:a@b.c"), Nav::External);
+    }
+
+    #[test]
+    fn kind_errors_transient_or_unknown() {
+        use easyue_epic::EpicError;
+        assert_eq!(kind_from(Ok(PackageKind::AssetPack)), Some(PackageKind::AssetPack));
+        assert_eq!(kind_from(Err(&DownloadError::Network("x".into()))), None);
+        assert_eq!(kind_from(Err(&DownloadError::Epic(EpicError::Network("x".into())))), None);
+        assert_eq!(kind_from(Err(&DownloadError::Epic(EpicError::LoginFailed))), None);
+        assert_eq!(kind_from(Err(&DownloadError::Epic(EpicError::LibraryUnavailable("403".into())))), Some(PackageKind::Unknown));
+        assert_eq!(kind_from(Err(&DownloadError::BadPath(PathError::NotInstallable))), Some(PackageKind::Unknown));
+        assert_eq!(kind_from(Err(&DownloadError::HashMismatch("f".into()))), Some(PackageKind::Unknown));
+    }
+
+    #[test]
+    fn retry_after_a_minute() {
+        let t0 = Instant::now();
+        assert!(recently_failed(Some(t0), t0 + Duration::from_secs(30)));
+        assert!(!recently_failed(Some(t0), t0 + Duration::from_secs(61)));
+        assert!(!recently_failed(None, t0));
     }
 
     #[test]

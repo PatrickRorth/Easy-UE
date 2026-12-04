@@ -235,6 +235,7 @@ export type BarState =
   | "needLogin"
   | "libraryDown"
   | "checking"
+  | "kindFailed"
   | "canInstallPlugin"
   | "canAddToProject"
   | "notInstallable";

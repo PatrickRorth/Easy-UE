@@ -46,6 +46,7 @@ export const t = {
       needLogin: "Log ind under Indstillinger for at installere",
       libraryDown: "Fab svarer ikke lige nu. Prøv igen senere.",
       checking: "I dit bibliotek · tjekker typen…",
+      kindFailed: "I dit bibliotek · kunne ikke tjekke typen. Prøver igen om lidt.",
       owned: "I dit bibliotek",
       notInstallable: "Kan ikke installeres fra EasyUE",
       installPlugin: "Installér til motor…",

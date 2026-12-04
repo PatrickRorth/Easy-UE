@@ -64,6 +64,8 @@ pub enum BarState {
     NeedLogin,
     LibraryDown,
     Checking,
+    /// Could not learn whether it is a plugin or an asset pack (retried later).
+    KindFailed,
     CanInstallPlugin,
     CanAddToProject,
     NotInstallable,
@@ -77,6 +79,8 @@ pub struct BarInput<'a> {
     pub kind: Option<PackageKind>,
     /// The page has waited long enough for a purchase to show up.
     pub waited_out: bool,
+    /// The last try to learn the package kind failed.
+    pub kind_failed: bool,
 }
 
 pub fn bar_state(i: &BarInput) -> BarState {
@@ -97,6 +101,7 @@ pub fn bar_state(i: &BarInput) -> BarState {
         return BarState::NotInstallable;
     }
     match i.kind {
+        None if i.kind_failed => BarState::KindFailed,
         None => BarState::Checking,
         Some(PackageKind::Plugin) => BarState::CanInstallPlugin,
         Some(PackageKind::AssetPack) => BarState::CanAddToProject,
