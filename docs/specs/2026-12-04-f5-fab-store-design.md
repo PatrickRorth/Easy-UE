@@ -120,8 +120,23 @@ Asset pack-jobbet bruger samme jobkø og statuskort som F3/F4 (`InstallState`, `
 - **`src-tauri`:** `fab_view.rs` (opret, vis, skjul, størrelse, navigation, domænefilter, hændelse `fab-page` med adresse til UI'et), `project_job.rs` (asset pack-job).
 - **UI:** `FabShop.svelte` med bjælken, `ProjectAddDialog.svelte`.
 
-## 7. Spike først (før planen)
-Spiken køres før planen skrives, så planen bygger på svarene og ikke på gæt. Logget ind, med brugeren til stede:
+## 7. Spike-resultater (2026-12-04, branch `f5-spike`, smides væk)
+1. **Child-webview virker** (Tauri `unstable`, `Window::add_child`). fab.com indlæses, ruller og kan bruges. **Størrelse:** skal sættes fra hovedtråden (fx vinduets `Resized`-hændelse eller en kommando fra UI'et). En baggrundsløkke, der kalder `set_size`/`url()`, hænger. I den rigtige version måler UI'et indholdsfeltet (ResizeObserver) og sender det til Rust.
+2. **Login:** Fab var ikke logget ind fra start. Brugeren loggede selv ind inde i visningen: `fab.com/social/login/epic` → `epicgames.com/id/authorize` → tilbage. Intet nyt vindue.
+3. **Manifester (40 varer læst):**
+   - Asset pack: alle filer under `Content/…` (fx `Content/NorwayMaple`, `Content/MSPresets`).
+   - Complete Project: `.uproject` + `Config/*.ini` + `Content/` → afvises (pkt. 5.5).
+   - Motor-plugin (Bridge, Fab): `Engine/Plugins/<navn>/<navn>.uplugin`.
+   - Regel: kun `Content/` = asset pack; `.uproject` i roden = projekt; `.uplugin` = plugin (F3).
+   - Ikke-UE-varer er slet ikke i biblioteket (det indeholder kun UE-varer, 671 stk.).
+4. **Epic og "Add to Project":** ikke testet. Antagelse fastholdes: ingen Epic-registre for asset packs.
+5. **Betaling:** ikke testet (gratis vare). **Valg:** ingen domæne-spærring for http/https inde i visningen, så betaling ikke går i stykker. Kun andre skemaer (fx `mailto:`) sendes til Windows.
+6. **Produkttype:** afgøres af manifestet (ét kald, gemmes i hukommelsen pr. vare), ikke af Fabs produktdata. Pkt. 5.7's læse-kald bruges derfor ikke.
+7. **Fabs egen installationsknap** sender adressen `<skema>://fab/plugins/egl/listings/<uuid>` (set i `on_navigation`; skemaet blev ikke logget, formentlig Epic-launcherens `com.epicgames.launcher`, tjekkes i første opgave). EasyUE kan fange den, stoppe den og åbne sin egen dialog for samme vare. Løsning B er altså enkel. Se pkt. 9.
+- **Adresse-sporing:** Fab skifter side både med rigtige navigationer og internt. `on_navigation` + `on_page_load` fangede alle produktsider i testen. Den rigtige version læser desuden `url()` fra hovedtråden, når bjælken skal opdateres.
+- **Log ud:** `Webview::clear_all_browsing_data()` rydder Fab/Epic-login i EasyUE's profil.
+
+### Oprindelig spike-liste
 1. Virker child-webview i hovedvinduet med fab.com (login, rul, betalingsside)?
 2. Er brugeren logget ind på Fab via F1's WebView2-profil?
 3. Ét gratis asset pack og én gratis plugin: hvordan ser manifestet ud (rodmappe, `Content/`, `.uplugin`)?
