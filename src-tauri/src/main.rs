@@ -7,6 +7,8 @@ mod checker;
 mod procs;
 mod commands;
 mod installer;
+mod epic_sync;
+mod engines_job;
 mod texts;
 mod token_store;
 mod tray;
@@ -50,6 +52,7 @@ fn main() {
             }
             // Before anything else touches plugin folders.
             installer::recover_all();
+            engines_job::recover_all_engines();
             checker::spawn_scheduler(app.handle().clone());
             Ok(())
         })
@@ -86,6 +89,19 @@ fn main() {
             installer::get_install_state,
             installer::list_install_candidates,
             installer::list_easyue_installed,
+            epic_sync::epic_sync_status,
+            engines_job::update_engine,
+            engines_job::resume_engine,
+            engines_job::engine_update_info,
+            engines_job::list_engine_jobs,
+            engines_job::list_installable_engines,
+            engines_job::engine_parts,
+            engines_job::install_engine,
+            engines_job::run_prereqs,
+            engines_job::engine_size,
+            engines_job::engine_extra,
+            engines_job::free_space,
+            engines_job::delete_engine,
         ])
         .run(tauri::generate_context!())
         .expect("EasyUE kunne ikke starte");

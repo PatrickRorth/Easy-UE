@@ -71,3 +71,16 @@ pub fn find_new_engines(installed: &[LauncherEntry], remote: &[RemoteBuild]) -> 
     out.sort_by_key(|(v, _)| *v);
     out.into_iter().map(|(_, n)| n).collect()
 }
+
+/// Every Release UE_x.y at Epic that is not installed (older ones too),
+/// newest first. Used by "Installér motor…".
+pub fn installable_engines(installed: &[LauncherEntry], remote: &[RemoteBuild]) -> Vec<NewEngine> {
+    let have: Vec<&str> = local_engines(installed).map(|e| e.app_name.as_str()).collect();
+    let mut out: Vec<((u32, u32), NewEngine)> = release_engines(remote)
+        .filter(|r| !have.contains(&r.app_name.as_str()))
+        .filter_map(|r| Some((engine_version(&r.app_name)?, NewEngine { app_name: r.app_name.clone(), version: version_part(&r.build_version) })))
+        .collect();
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out.dedup_by(|a, b| a.1.app_name == b.1.app_name);
+    out.into_iter().map(|(_, n)| n).collect()
+}

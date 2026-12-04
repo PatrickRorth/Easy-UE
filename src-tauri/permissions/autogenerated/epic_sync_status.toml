@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-epic-sync-status"
+description = "Enables the epic_sync_status command without any pre-configured scope."
+commands.allow = ["epic_sync_status"]
+
+[[permission]]
+identifier = "deny-epic-sync-status"
+description = "Denies the epic_sync_status command without any pre-configured scope."
+commands.deny = ["epic_sync_status"]

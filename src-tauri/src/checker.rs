@@ -259,6 +259,7 @@ pub async fn run_check(app: &AppHandle) {
     }
     drop(_guard);
     publish(app).await;
+    crate::epic_sync::sync_pending(app).await;
 }
 
 const TICK: Duration = Duration::from_secs(15 * 60);

@@ -34,6 +34,8 @@ pub enum DownloadError {
     Network(String),
     #[error("afbrudt")]
     Cancelled,
+    #[error("disken er fuld")]
+    DiskFull,
     #[error("{0}")]
     Io(#[from] std::io::Error),
 }
@@ -51,12 +53,14 @@ pub struct PreparedDownload {
     pub app_name: String,
     pub download_bytes: u128,
     pub total_bytes: u128,
+    /// The manifest exactly as Epic served it (written to `.egstore`).
+    pub manifest_raw: Vec<u8>,
     files: HashMap<String, FileManifestList>,
     /// The CDN base the manifest came from, then the others (fallbacks).
     bases: Vec<String>,
 }
 
-fn host(u: &str) -> String {
+pub(crate) fn host(u: &str) -> String {
     u.split('/').nth(2).unwrap_or("CDN").to_string()
 }
 
@@ -69,22 +73,56 @@ pub async fn prepare(session: &mut Session, artifact_id: &str, namespace: &str, 
         .map_err(DownloadError::Epic)?;
     let info = infos.into_iter().next().ok_or_else(|| DownloadError::Network("Epic gav ingen download".into()))?;
     let mut last = String::from("Epic gav ingen CDN-adresse");
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|_| DownloadError::Network("kunne ikke starte HTTP-klient".into()))?;
+    // The raw bytes are kept: Epic's records store this exact manifest.
     for (i, base) in info.distribution_point_base_urls.iter().enumerate() {
-        let r = with_timeout(async { egs.fab_download_manifest(info.clone(), base).await.map_err(map_err) }).await;
-        match r {
-            Ok(m) => {
-                let mut bases = vec![base.clone()];
-                bases.extend(info.distribution_point_base_urls.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| b.clone()));
-                return from_manifest(m, info.build_version.clone(), bases);
+        let Some(point) = info.get_distribution_point_by_base_url(base) else { continue };
+        let raw = match fetch_bytes(&client, &point.manifest_url).await {
+            Some(r) => r,
+            None => {
+                last = format!("{} svarede ikke", host(base));
+                continue;
             }
-            Err(EpicError::LoginFailed) => return Err(DownloadError::Epic(EpicError::LoginFailed)),
-            Err(_) => last = format!("{} svarede ikke", host(base)),
-        }
+        };
+        let Some(mut m) = DownloadManifest::parse(raw.clone()) else {
+            last = format!("{} sendte et ulæseligt manifest", host(base));
+            continue;
+        };
+        set_source_url(&mut m, base);
+        let mut bases = vec![base.clone()];
+        bases.extend(info.distribution_point_base_urls.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, b)| b.clone()));
+        return from_manifest(m, raw, info.build_version.clone(), bases);
     }
     Err(DownloadError::Network(last))
 }
 
-fn from_manifest(m: DownloadManifest, build_version: String, bases: Vec<String>) -> Result<PreparedDownload, DownloadError> {
+/// What egs-api's private `set_custom_field("SourceURL", …)` does: chunk
+/// links in `files()` are built from it.
+pub(crate) fn set_source_url(m: &mut DownloadManifest, base: &str) {
+    m.custom_fields.get_or_insert_with(Default::default).insert("SourceURL".into(), base.to_string());
+}
+
+/// GET with a few tries; None on failure (the URL is never logged).
+pub(crate) async fn fetch_bytes(client: &reqwest::Client, url: &str) -> Option<Vec<u8>> {
+    for attempt in 0..TRIES {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(500 * attempt as u64)).await;
+        }
+        let Ok(resp) = client.get(url).send().await else { continue };
+        if !resp.status().is_success() {
+            continue;
+        }
+        if let Ok(b) = resp.bytes().await {
+            return Some(b.to_vec());
+        }
+    }
+    None
+}
+
+fn from_manifest(m: DownloadManifest, manifest_raw: Vec<u8>, build_version: String, bases: Vec<String>) -> Result<PreparedDownload, DownloadError> {
     let files = m.files();
     let mut names: Vec<String> = files.keys().cloned().collect();
     names.sort();
@@ -95,6 +133,7 @@ fn from_manifest(m: DownloadManifest, build_version: String, bases: Vec<String>)
         app_name: m.app_name_string.clone(),
         download_bytes: m.total_download_size(),
         total_bytes: m.total_size(),
+        manifest_raw,
         files,
         bases,
     })
@@ -153,7 +192,7 @@ pub(crate) fn finish(staging: &Path, r: Result<(), DownloadError>) -> Result<(),
 }
 
 /// The same chunk path on each CDN base, the manifest's own base first.
-fn candidate_urls(link: &str, bases: &[String]) -> Vec<String> {
+pub(crate) fn candidate_urls(link: &str, bases: &[String]) -> Vec<String> {
     let first = &bases[0];
     let mut v = vec![link.to_string()];
     if let Some(rest) = link.strip_prefix(first.trim_end_matches('/')) {
@@ -164,7 +203,7 @@ fn candidate_urls(link: &str, bases: &[String]) -> Vec<String> {
     v
 }
 
-async fn fetch_chunk(client: &reqwest::Client, urls: &[String]) -> Result<(Vec<u8>, u64), DownloadError> {
+pub(crate) async fn fetch_chunk(client: &reqwest::Client, urls: &[String]) -> Result<(Vec<u8>, u64), DownloadError> {
     let mut last = String::from("CDN");
     for u in urls {
         for attempt in 0..TRIES {

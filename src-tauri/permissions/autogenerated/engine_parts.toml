@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-engine-parts"
+description = "Enables the engine_parts command without any pre-configured scope."
+commands.allow = ["engine_parts"]
+
+[[permission]]
+identifier = "deny-engine-parts"
+description = "Denies the engine_parts command without any pre-configured scope."
+commands.deny = ["engine_parts"]

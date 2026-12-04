@@ -12,7 +12,17 @@ pub fn editor_running_under(exe_paths: &[PathBuf], engine: &Path) -> bool {
     })
 }
 
-/// Full exe paths of running processes we may query (others are skipped).
+/// True while Epic Games Launcher (or its web helper) runs. It rewrites its
+/// own files while running, so EasyUE never writes them then.
+pub fn epic_launcher_running(exe_paths: &[PathBuf]) -> bool {
+    exe_paths.iter().any(|p| {
+        let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        name == "epicgameslauncher.exe" || name == "epicwebhelper.exe"
+    })
+}
+
+/// Exe paths of running processes. A process we may not query gives just
+/// its file name (enough for name checks, never matches an engine path).
 #[cfg(windows)]
 pub fn running_exe_paths() -> Vec<PathBuf> {
     use windows::core::PWSTR;
@@ -30,14 +40,19 @@ pub fn running_exe_paths() -> Vec<PathBuf> {
         let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut ok = Process32FirstW(snap, &mut e).is_ok();
         while ok {
+            let mut full = None;
             if let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, e.th32ProcessID) {
                 let mut buf = [0u16; 1024];
                 let mut len = buf.len() as u32;
                 if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok() {
-                    out.push(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])));
+                    full = Some(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])));
                 }
                 let _ = CloseHandle(h);
             }
+            out.push(full.unwrap_or_else(|| {
+                let n = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+                PathBuf::from(String::from_utf16_lossy(&e.szExeFile[..n]))
+            }));
             ok = Process32NextW(snap, &mut e).is_ok();
         }
         let _ = CloseHandle(snap);
@@ -70,6 +85,15 @@ pub fn free_bytes(_path: &Path) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn epic_launcher_detected_by_file_name() {
+        let p = |s: &str| vec![PathBuf::from(s)];
+        assert!(epic_launcher_running(&p(r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe")));
+        assert!(epic_launcher_running(&p("epicwebhelper.exe")));
+        assert!(!epic_launcher_running(&p(r"C:\x\notepad.exe")));
+        assert!(!epic_launcher_running(&[]));
+    }
 
     #[test]
     fn editor_under_engine_is_detected() {

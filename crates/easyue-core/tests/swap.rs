@@ -298,3 +298,24 @@ fn recover_deletes_old_staging_dirs() {
     assert!(!st.exists());
     assert!(recover(&s.engine, &mut s.list, &s.list_path).is_empty(), "nothing to do twice");
 }
+
+#[test]
+fn recover_rollback_drops_pending_epic_records() {
+    // A crash mid-update restores the old plugin: Epic must not get the new build.
+    let mut s = setup();
+    mk_plugin(&backup_dir(&s.engine, F), "v1");
+    let rec = easyue_core::plugin_epic::PluginRecord {
+        folder: F.into(),
+        title: "ScreenFade".into(),
+        namespace: "ns".into(),
+        asset_id: "a".into(),
+        artifact_id: F.into(),
+        build_version: "5.8.0-2".into(),
+        install_size: 1,
+    };
+    easyue_core::plugin_epic::save_pending_records(&s.engine, &rec, b"M").unwrap();
+    write_journal(&s.engine, "install", Some(&entry(&s.engine, "5.8.0-2", None)));
+    recover(&s.engine, &mut s.list, &s.list_path);
+    assert_eq!(marker(&plugin_dir(&s.engine, F)).as_deref(), Some("v1"));
+    assert!(easyue_core::plugin_epic::pending_folders(&s.engine).is_empty());
+}

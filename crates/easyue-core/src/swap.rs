@@ -281,6 +281,8 @@ pub fn recover(engine: &Path, list: &mut InstalledList, list_path: &Path) -> Vec
                     if prev.exists() && !backup.exists() {
                         let _ = std::fs::rename(&prev, &backup);
                     }
+                    // The new build never landed: Epic must not be told it did.
+                    crate::plugin_epic::clear_pending(engine, &j.folder);
                     acts.push(format!("{}: gammel version gendannet", j.folder));
                 }
             }

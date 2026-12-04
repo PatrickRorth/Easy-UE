@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-installable-engines"
+description = "Enables the list_installable_engines command without any pre-configured scope."
+commands.allow = ["list_installable_engines"]
+
+[[permission]]
+identifier = "deny-list-installable-engines"
+description = "Denies the list_installable_engines command without any pre-configured scope."
+commands.deny = ["list_installable_engines"]

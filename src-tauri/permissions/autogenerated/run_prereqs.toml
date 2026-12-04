@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-run-prereqs"
+description = "Enables the run_prereqs command without any pre-configured scope."
+commands.allow = ["run_prereqs"]
+
+[[permission]]
+identifier = "deny-run-prereqs"
+description = "Denies the run_prereqs command without any pre-configured scope."
+commands.deny = ["run_prereqs"]

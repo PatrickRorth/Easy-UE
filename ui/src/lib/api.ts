@@ -129,7 +129,7 @@ export const openUrl = (url: string) => openerOpenUrl(url);
 
 export type InstallJobView =
   | { kind: "idle" }
-  | { kind: "running"; enginePath: string; folder: string; title: string; doneBytes: number; totalBytes: number }
+  | { kind: "running"; enginePath: string; folder: string; title: string; doneBytes: number; totalBytes: number; job: "plugin" | "engine"; phase: "download" | "swap" | "finish" | "delete" }
   | { kind: "failed"; title: string; message: string }
   | { kind: "done"; title: string; buildVersion: string };
 
@@ -164,3 +164,64 @@ export const listInstallCandidates = (enginePath: string) => invoke<InstallCandi
 export const listEasyueInstalled = () => invoke<InstalledEntry[]>("list_easyue_installed");
 export const onInstallState = (f: (s: InstallJobView) => void): Promise<UnlistenFn> =>
   listen<InstallJobView>("install-state", (e) => f(e.payload));
+
+// ---- F4: engines ----
+
+export interface PartInfo {
+  tag: string;
+  label: string;
+  bytes: number;
+}
+
+export interface EngineUpdateInfo {
+  downloadBytes: number;
+  etaSeconds: number;
+  newParts: PartInfo[];
+}
+
+export interface EngineJobInfo {
+  enginePath: string;
+  appName: string;
+  isNew: boolean;
+  buildVersion: string;
+  /** "plan" (can continue), "installing" or "deleting". */
+  state: string;
+  canResume: boolean;
+}
+
+export interface PartChoice extends PartInfo {
+  defaultOn: boolean;
+}
+
+export interface PartsView {
+  buildVersion: string;
+  parts: PartChoice[];
+  baseBytes: number;
+  defaultFolder: string;
+  freeBytes: number | null;
+  rateBps: number;
+}
+
+export interface EngineExtra {
+  parts: string[];
+  byEasyue: boolean;
+}
+
+export interface EpicSyncView {
+  pending: number;
+  waitingForEpicClose: boolean;
+}
+
+export const updateEngine = (enginePath: string) => invoke<void>("update_engine", { enginePath });
+export const resumeEngine = (enginePath: string) => invoke<void>("resume_engine", { enginePath });
+export const engineUpdateInfo = (enginePath: string) => invoke<EngineUpdateInfo>("engine_update_info", { enginePath });
+export const listEngineJobs = () => invoke<EngineJobInfo[]>("list_engine_jobs");
+export const listInstallableEngines = () => invoke<NewEngine[]>("list_installable_engines");
+export const engineParts = (appName: string) => invoke<PartsView>("engine_parts", { appName });
+export const installEngine = (appName: string, folder: string, tags: string[]) => invoke<void>("install_engine", { appName, folder, tags });
+export const runPrereqs = (enginePath: string) => invoke<void>("run_prereqs", { enginePath });
+export const engineSize = (enginePath: string) => invoke<number>("engine_size", { enginePath });
+export const deleteEngine = (enginePath: string) => invoke<void>("delete_engine", { enginePath });
+export const engineExtra = (enginePath: string) => invoke<EngineExtra>("engine_extra", { enginePath });
+export const epicSyncStatus = () => invoke<EpicSyncView>("epic_sync_status");
+export const freeSpace = (folder: string) => invoke<number | null>("free_space", { folder });

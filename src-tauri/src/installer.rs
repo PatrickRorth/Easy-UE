@@ -10,6 +10,7 @@ use easyue_core::fab_updates::{changelist, install_candidates};
 use easyue_core::installed::{self, effective_entries, plugin_dir, InstalledEntry, InstalledList};
 use easyue_core::model::{normalize_path, Engine, EngineSource, InstallCandidate};
 use easyue_core::paths::EpicPaths;
+use easyue_core::plugin_epic::{self, PluginRecord};
 use easyue_core::swap::{self, new_staging_dir, RealFs};
 use easyue_epic::download::{self, DownloadError, Progress};
 use easyue_epic::EpicError;
@@ -25,15 +26,16 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum InstallJobView {
     Idle,
-    Running { engine_path: String, folder: String, title: String, done_bytes: u64, total_bytes: u64 },
+    /// `job`: "plugin" or "engine". `phase`: "download", "swap", "finish" or "delete".
+    Running { engine_path: String, folder: String, title: String, done_bytes: u64, total_bytes: u64, job: String, phase: String },
     Failed { title: String, message: String },
     Done { title: String, build_version: String },
 }
 
 pub struct InstallState {
-    job: Mutex<InstallJobView>,
-    busy: AtomicBool,
-    cancel: Mutex<Option<Arc<AtomicBool>>>,
+    pub(crate) job: Mutex<InstallJobView>,
+    pub(crate) busy: AtomicBool,
+    pub(crate) cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl InstallState {
@@ -42,7 +44,7 @@ impl InstallState {
     }
 }
 
-struct BusyGuard<'a>(&'a InstallState);
+pub(crate) struct BusyGuard<'a>(pub(crate) &'a InstallState);
 
 impl Drop for BusyGuard<'_> {
     fn drop(&mut self) {
@@ -51,7 +53,7 @@ impl Drop for BusyGuard<'_> {
     }
 }
 
-fn set_job(app: &AppHandle, v: InstallJobView) {
+pub(crate) fn set_job(app: &AppHandle, v: InstallJobView) {
     *app.state::<InstallState>().job.lock().unwrap() = v.clone();
     let _ = app.emit("install-state", &v);
 }
@@ -70,25 +72,26 @@ pub fn map_io(e: &io::Error, engine: &Path, renaming: bool) -> String {
     texts::install_failed(&e.to_string())
 }
 
-fn map_download(e: &DownloadError, engine: &Path) -> String {
+pub(crate) fn map_download(e: &DownloadError, engine: &Path) -> String {
     match e {
         DownloadError::Epic(EpicError::LoginFailed) => texts::INSTALL_NOT_LOGGED_IN.into(),
         DownloadError::Epic(_) | DownloadError::Network(_) => texts::INSTALL_NETWORK.into(),
         DownloadError::BadPath(_) => texts::INSTALL_BAD_PATH.into(),
         DownloadError::HashMismatch(_) => texts::INSTALL_HASH_BAD.into(),
         DownloadError::Cancelled => texts::INSTALL_CANCELLED.into(),
+        DownloadError::DiskFull => texts::DISK_FULL.into(),
         DownloadError::Io(io) => map_io(io, engine, false),
     }
 }
 
 /// "5.8.4" or "5.8.0-123+++…" -> "5.8"
-fn major_minor(v: &str) -> String {
+pub(crate) fn major_minor(v: &str) -> String {
     let v = v.split('-').next().unwrap_or("");
     v.split('.').take(2).collect::<Vec<_>>().join(".")
 }
 
 /// The Epic (launcher) engine at `path`, or a Danish error.
-fn epic_engine(path: &str) -> Result<Engine, String> {
+pub(crate) fn epic_engine(path: &str) -> Result<Engine, String> {
     let want = normalize_path(Path::new(path));
     engines_now()
         .into_iter()
@@ -96,7 +99,15 @@ fn epic_engine(path: &str) -> Result<Engine, String> {
         .ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE.to_string())
 }
 
-fn check_editor_closed(engine: &Engine) -> Result<(), String> {
+/// Epic Launcher rewrites its own files while running (spec 5.1).
+pub(crate) fn check_epic_closed() -> Result<(), String> {
+    if procs::epic_launcher_running(&procs::running_exe_paths()) {
+        return Err(texts::EPIC_RUNNING.into());
+    }
+    Ok(())
+}
+
+pub(crate) fn check_editor_closed(engine: &Engine) -> Result<(), String> {
     if procs::editor_running_under(&procs::running_exe_paths(), &engine.path) {
         return Err(texts::install_editor_running(&major_minor(&engine.version)));
     }
@@ -138,9 +149,18 @@ async fn run_job(app: &AppHandle, engine_path: &str, target: Target) -> Result<(
 async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicBool>) -> Result<String, String> {
     let engine = epic_engine(engine_path)?;
     check_editor_closed(&engine)?;
+    check_epic_closed()?;
     set_job(
         app,
-        InstallJobView::Running { engine_path: engine_path.into(), folder: t.artifact_id.clone(), title: t.title.clone(), done_bytes: 0, total_bytes: 0 },
+        InstallJobView::Running {
+            engine_path: engine_path.into(),
+            folder: t.artifact_id.clone(),
+            title: t.title.clone(),
+            done_bytes: 0,
+            total_bytes: 0,
+            job: "plugin".into(),
+            phase: "download".into(),
+        },
     );
 
     // Manifest under the session lock; the chunk download runs without it.
@@ -185,6 +205,8 @@ async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicB
                     title: title.clone(),
                     done_bytes: p.done_bytes,
                     total_bytes: p.total_bytes,
+                    job: "plugin".into(),
+                    phase: "download".into(),
                 },
             );
         }
@@ -210,6 +232,25 @@ async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicB
         installed_at: chrono::Utc::now().to_rfc3339(),
         has_backup: true,
     };
+    // Epic's records: what is there now (for undo) and what it should get
+    // (written after the swap, or by epic_sync after a crash).
+    let paths = EpicPaths::system();
+    let record = PluginRecord {
+        folder: folder.clone(),
+        title: t.title.clone(),
+        namespace: t.namespace.clone(),
+        asset_id: t.asset_id.clone(),
+        artifact_id: t.artifact_id.clone(),
+        build_version: prepared.build_version.clone(),
+        install_size: prepared.total_bytes as u64,
+    };
+    let epic_saved = plugin_epic::save_plugin_epic_state(&paths, &engine.path, &folder)
+        .inspect_err(|e| eprintln!("EasyUE: Epic-status for {folder} kunne ikke gemmes: {e}"))
+        .is_ok();
+    if epic_saved {
+        plugin_epic::save_pending_records(&engine.path, &record, &prepared.manifest_raw).map_err(|e| map_io(&e, &engine.path, false))?;
+    }
+
     let engine_root = engine.path.clone();
     let committed = tauri::async_runtime::spawn_blocking(move || {
         let list_path = installed::default_path();
@@ -222,7 +263,15 @@ async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicB
     })
     .await
     .map_err(|e| texts::install_failed(&e.to_string()))?;
-    committed.map_err(|e| map_io(e.io(), &engine.path, true))?;
+    if let Err(e) = committed {
+        plugin_epic::clear_pending(&engine.path, &folder);
+        return Err(map_io(e.io(), &engine.path, true));
+    }
+    if epic_saved && check_epic_closed().is_ok() {
+        if let Err(e) = plugin_epic::apply_pending_records(&paths, &engine.path, &folder) {
+            eprintln!("EasyUE: Epic opdateres senere for {folder}: {e}");
+        }
+    }
     Ok(prepared.build_version)
 }
 
@@ -298,7 +347,9 @@ pub async fn undo_plugin(app: AppHandle, engine_path: String, folder: String) ->
     let _guard = BusyGuard(&st);
     let engine = epic_engine(&engine_path)?;
     check_editor_closed(&engine)?;
+    check_epic_closed()?;
     let root = engine.path.clone();
+    let folder2 = folder.clone();
     let r = tauri::async_runtime::spawn_blocking(move || {
         let list_path = installed::default_path();
         let mut list = InstalledList::load(&list_path);
@@ -313,6 +364,13 @@ pub async fn undo_plugin(app: AppHandle, engine_path: String, folder: String) ->
         Ok(()) => {}
         Err(None) => return Err(texts::UNDO_NOTHING.into()),
         Err(Some(e)) => return Err(map_io(e.io(), &engine.path, true)),
+    }
+    // Epic's records go back to what they were before the install.
+    plugin_epic::clear_pending(&engine.path, &folder2);
+    if plugin_epic::epic_prev_dir(&engine.path, &folder2).join("state.json").is_file() {
+        if let Err(e) = plugin_epic::restore_plugin_epic_state(&EpicPaths::system(), &engine.path, &folder2) {
+            eprintln!("EasyUE: Epic-poster for {folder2} kunne ikke rulles tilbage: {e}");
+        }
     }
     set_job(&app, InstallJobView::Idle);
     let app2 = app.clone();

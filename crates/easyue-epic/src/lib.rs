@@ -4,6 +4,7 @@ pub mod auth;
 pub mod library;
 pub mod engines;
 pub mod download;
+pub mod engine_download;
 
 use auth::Session;
 use easyue_core::engines::{try_read_launcher_installed, LauncherEntry};
@@ -99,6 +100,7 @@ mod tests {
 ot\exist\LauncherInstalled.dat"),
             manifests_dir: std::path::PathBuf::new(),
             ue_local_app_data: std::path::PathBuf::new(),
+            epic_backup: std::path::PathBuf::new(),
         };
         assert!(matches!(read_installed(&paths), Err(EpicError::LibraryUnavailable(_))));
     }
