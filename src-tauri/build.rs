@@ -40,6 +40,11 @@ fn main() {
         "delete_engine",
         "list_add_targets",
         "add_to_project",
+        "fab_show",
+        "fab_hide",
+        "fab_nav",
+        "fab_current_url",
+        "fab_bar",
     ])))
     .expect("tauri build failed");
 }

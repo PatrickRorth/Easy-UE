@@ -4,6 +4,7 @@
 mod auth;
 mod aumid;
 mod checker;
+mod fab_view;
 mod procs;
 mod project_job;
 mod commands;
@@ -43,6 +44,7 @@ fn main() {
         .manage(checker::CheckState::new())
         .manage(checker::SeenState::load())
         .manage(installer::InstallState::new())
+        .manage(fab_view::FabState::default())
         .setup(|app| {
             aumid::register();
             aumid::ensure_shortcut();
@@ -106,6 +108,11 @@ fn main() {
             engines_job::delete_engine,
             project_job::list_add_targets,
             project_job::add_to_project,
+            fab_view::fab_show,
+            fab_view::fab_hide,
+            fab_view::fab_nav,
+            fab_view::fab_current_url,
+            fab_view::fab_bar,
         ])
         .run(tauri::generate_context!())
         .expect("EasyUE kunne ikke starte");

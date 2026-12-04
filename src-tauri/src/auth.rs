@@ -106,6 +106,7 @@ pub async fn logout(app: AppHandle) -> Result<(), String> {
     emit_status(&app, &guard);
     drop(guard);
     checker::reset(&app).await;
+    crate::fab_view::clear_web_login(&app);
     Ok(())
 }
 

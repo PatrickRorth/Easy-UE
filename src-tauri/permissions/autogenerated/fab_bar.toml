@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-fab-bar"
+description = "Enables the fab_bar command without any pre-configured scope."
+commands.allow = ["fab_bar"]
+
+[[permission]]
+identifier = "deny-fab-bar"
+description = "Denies the fab_bar command without any pre-configured scope."
+commands.deny = ["fab_bar"]

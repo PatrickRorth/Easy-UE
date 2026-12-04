@@ -42,6 +42,11 @@
     "allow-delete-engine",
     "allow-list-add-targets",
     "allow-add-to-project",
+    "allow-fab-show",
+    "allow-fab-hide",
+    "allow-fab-nav",
+    "allow-fab-current-url",
+    "allow-fab-bar",
     "notification:default",
     { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://www.fab.com/*" }] }
   ]
