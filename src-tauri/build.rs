@@ -38,6 +38,7 @@ fn main() {
         "engine_extra",
         "free_space",
         "delete_engine",
+        "discard_engine_plan",
         "set_language",
         "launch_engine",
         "change_engine_parts",

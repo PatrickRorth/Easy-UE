@@ -17,6 +17,10 @@
 
 * { box-sizing: border-box; }
 html, body, #app { margin: 0; height: 100%; overflow: hidden; }
+/* An app, not a page: no text marking or dragging, except in text fields. */
+body { user-select: none; -webkit-user-select: none; }
+input, textarea, select { user-select: text; -webkit-user-select: text; }
+img, a { -webkit-user-drag: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:disabled { cursor: default; }
 ::selection { background: var(--accent); color: #16171b; }

@@ -109,6 +109,7 @@ fn main() {
             engines_job::engine_extra,
             engines_job::free_space,
             engines_job::delete_engine,
+            engines_job::discard_engine_plan,
             commands::set_language,
             commands::launch_engine,
             engines_job::change_engine_parts,

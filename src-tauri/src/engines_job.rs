@@ -212,7 +212,13 @@ async fn run_engine(app: &AppHandle, m: &EngineManifest, plan: EnginePlan, title
             }
         }
     };
-    engine_download::download_engine_files(m, &plan.changed, &bps, cancel, progress).await.map_err(|e| map_engine_err(&e, &root))?;
+    if let Err(e) = engine_download::download_engine_files(m, &plan.changed, &bps, cancel, progress).await {
+        // Cancel means "forget it" for an update or a parts change: nothing was swapped yet.
+        if discard_on_cancel(&e, plan.is_new) {
+            discard_plan(&root);
+        }
+        return Err(map_engine_err(&e, &root));
+    }
 
     // Editor or Epic may have been started during the download; the plan stays (resume).
     if !plan.is_new {
@@ -379,6 +385,31 @@ pub async fn update_engine(app: AppHandle, engine_path: String) -> Result<(), St
 }
 
 /// Throws away a stale plan and its downloaded files.
+/// A cancelled update or parts change is thrown away (a new install keeps its
+/// half folder, which the user deletes).
+fn discard_on_cancel(e: &DownloadError, is_new: bool) -> bool {
+    matches!(e, DownloadError::Cancelled) && !is_new
+}
+
+/// An unfinished update may be discarded while no files have been swapped yet.
+fn may_discard(is_new: bool, journal: Option<&str>) -> bool {
+    !is_new && journal.is_none()
+}
+
+/// "Discard" on an unfinished update: deletes the downloaded files and the plan.
+#[tauri::command]
+pub async fn discard_engine_plan(app: AppHandle, engine_path: String) -> Result<(), String> {
+    if app.state::<InstallState>().busy.load(Ordering::SeqCst) {
+        return Err(texts::INSTALL_BUSY().into());
+    }
+    let root = PathBuf::from(&engine_path);
+    let plan = engine_swap::load_plan(&root).ok_or_else(|| texts::ENGINE_NOTHING_TO_RESUME().to_string())?;
+    if !may_discard(plan.is_new, engine_swap::journal_phase(&root).as_deref()) {
+        return Err(texts::ENGINE_CANT_DISCARD().into());
+    }
+    tauri::async_runtime::spawn_blocking(move || discard_plan(&root)).await.map_err(|e| e.to_string())
+}
+
 fn discard_plan(root: &Path) {
     let _ = std::fs::remove_dir_all(bps_dir(root));
     let _ = std::fs::remove_file(new_manifest_path(root));
@@ -1106,6 +1137,21 @@ mod tests {
         assert_eq!(base, 5);
         let got: Vec<(String, u64, bool)> = parts.iter().map(|p| (p.tag.clone(), p.bytes, p.default_on)).collect();
         assert_eq!(got, [("ios".to_string(), 20, false), ("templates".to_string(), 10, true)]);
+    }
+
+    #[test]
+    fn cancel_discards_only_update_plans() {
+        assert!(discard_on_cancel(&DownloadError::Cancelled, false));
+        assert!(!discard_on_cancel(&DownloadError::Cancelled, true), "new install: half engine is deleted separately");
+        assert!(!discard_on_cancel(&DownloadError::DiskFull, false), "disk full keeps resume");
+    }
+
+    #[test]
+    fn discard_only_before_files_are_swapped() {
+        assert!(may_discard(false, None));
+        assert!(!may_discard(true, None), "new install");
+        assert!(!may_discard(false, Some("swapping")));
+        assert!(!may_discard(false, Some("committed")));
     }
 
     #[test]

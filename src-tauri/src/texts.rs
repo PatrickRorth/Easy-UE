@@ -75,6 +75,7 @@ text!(ENGINE_NO_MANIFEST, "The engine's Epic manifest is missing. Let Epic Games
 text!(ENGINE_ALREADY_CURRENT, "The engine is already up to date.", "Motoren er allerede opdateret.");
 text!(ENGINE_UPDATE_FIRST, "Update the engine first. Parts can only be changed on Epic's newest version.", "Opdatér motoren først. Dele kan kun rettes på Epics nyeste version.");
 text!(ENGINE_PARTS_SAME, "No parts were changed.", "Ingen dele er ændret.");
+text!(ENGINE_CANT_DISCARD, "Files are already being replaced. Click Resume to finish.", "Filerne er allerede ved at blive udskiftet. Tryk Fortsæt for at gøre det færdigt.");
 text!(ENGINE_NOTHING_TO_RESUME, "There is nothing to resume.", "Der er intet at fortsætte.");
 text!(ENGINE_PLAN_STALE, "Epic has a newer version now. Start the update again.", "Epic har en nyere version nu. Start opdateringen igen.");
 text!(FOLDER_NOT_EMPTY, "The folder isn't empty. Choose another one.", "Mappen er ikke tom. Vælg en anden.");

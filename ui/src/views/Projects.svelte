@@ -96,7 +96,6 @@
               {#if !noSplash[e.path]}
                 <img src={splash(e)} alt="" onerror={() => (noSplash[e.path] = true)} />
               {/if}
-              <button class="play" aria-label={t.projects.newCard} onclick={() => startEngine(e)} ondblclick={(ev) => ev.stopPropagation()}>＋</button>
             </div>
             <div class="info">
               <div class="name">UE {e.version}{#if preview[e.path]}<span class="preview">{" · "}{preview[e.path]}</span>{/if}</div>

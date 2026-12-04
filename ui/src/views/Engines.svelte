@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { enginePreview, engineExtra, engineSize, installedParts, listEngines, listPlugins, runPrereqs, type Engine, type EngineExtra, type EngineJobInfo, type Plugin } from "../lib/api";
+  import { discardEnginePlan, enginePreview, engineExtra, engineSize, installedParts, listEngines, listPlugins, runPrereqs, type Engine, type EngineExtra, type EngineJobInfo, type Plugin } from "../lib/api";
   import { gb, majorMinor } from "../lib/format";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
@@ -10,7 +10,7 @@
   import JobCard from "../components/JobCard.svelte";
   import FabLibrary from "../components/FabLibrary.svelte";
   import { isOpen, setOpen } from "../lib/collapse";
-  import { doDeleteEngine, doResumeEngine, doUndo, doUpdateEngine, engineLabel, epic, jobRunning, jobs } from "../lib/updates.svelte";
+  import { doDeleteEngine, doResumeEngine, doUndo, doUpdateEngine, engineLabel, epic, jobRunning, jobs, reloadEngineJobs } from "../lib/updates.svelte";
 
   let engines = $state<Engine[] | null>(null);
   let selected = $state<Engine | null>(null);
@@ -50,6 +50,14 @@
     jobs.engineJobs.filter((j) => !(jobs.install.kind === "running" && normPath(jobs.install.enginePath) === normPath(j.enginePath))),
   );
   const jobName = (j: EngineJobInfo) => engineLabel(j.appName);
+  async function discard(path: string) {
+    try {
+      await discardEnginePlan(path);
+    } catch (e) {
+      showToast(t.error(e));
+    }
+    reloadEngineJobs();
+  }
   const unfinishedText = (j: EngineJobInfo) =>
     j.state === "deleting" ? t.motor.unfinishedDelete : j.isNew ? t.motor.unfinishedInstall : t.motor.unfinishedUpdate;
 
@@ -122,6 +130,9 @@
       </div>
       {#if j.canResume}
         <button class="btn" disabled={jobRunning()} onclick={() => doResumeEngine(j.enginePath, jobName(j), j.isNew)}>{t.motor.resume}</button>
+      {/if}
+      {#if j.state === "plan" && !j.isNew}
+        <button class="btn ghost" disabled={jobRunning()} onclick={() => discard(j.enginePath)}>{t.motor.discard}</button>
       {/if}
       {#if j.isNew}
         <button class="btn ghost" disabled={jobRunning()} onclick={() => askDelete(jobName(j), j.enginePath)}>{t.motor.deleteBtn}</button>

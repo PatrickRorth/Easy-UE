@@ -40,6 +40,7 @@
     "allow-engine-extra",
     "allow-free-space",
     "allow-delete-engine",
+    "allow-discard-engine-plan",
     "allow-set-language",
     "allow-launch-engine",
     "allow-change-engine-parts",

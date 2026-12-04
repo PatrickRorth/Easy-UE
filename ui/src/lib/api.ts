@@ -217,6 +217,7 @@ export interface EpicSyncView {
 
 export const updateEngine = (enginePath: string) => invoke<void>("update_engine", { enginePath });
 export const resumeEngine = (enginePath: string) => invoke<void>("resume_engine", { enginePath });
+export const discardEnginePlan = (enginePath: string) => invoke<void>("discard_engine_plan", { enginePath });
 export const engineUpdateInfo = (enginePath: string) => invoke<EngineUpdateInfo>("engine_update_info", { enginePath });
 export const listEngineJobs = () => invoke<EngineJobInfo[]>("list_engine_jobs");
 export const listInstallableEngines = () => invoke<NewEngine[]>("list_installable_engines");
