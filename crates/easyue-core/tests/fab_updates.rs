@@ -29,6 +29,7 @@ fn asset(title: &str, legacy: Option<&str>, versions: Vec<LibraryVersion>) -> Li
         title: title.into(),
         url: format!("https://www.fab.com/listings/{title}"),
         versions,
+        distribution: String::new(),
     }
 }
 
@@ -159,6 +160,19 @@ fn artifact_match_is_installable_legacy_match_is_not() {
     assert_eq!(u.len(), 2);
     assert!(u.iter().find(|x| x.title == "A").unwrap().installable);
     assert!(!u.iter().find(|x| x.title == "B").unwrap().installable);
+}
+
+#[test]
+fn install_candidates_only_plugins() {
+    // Values seen in the real library: CODE_PLUGIN, ASSET_PACK, COMPLETE_PROJECT.
+    let mk = |title: &str, dist: &str| LibraryAsset {
+        distribution: dist.into(),
+        ..asset(title, None, vec![version(&format!("art{title}"), &["UE_5.8"], &[("Windows", "5.8.0-1+++UE5")])])
+    };
+    let lib = vec![mk("Plugin", "CODE_PLUGIN"), mk("Pack", "ASSET_PACK"), mk("Project", "COMPLETE_PROJECT"), mk("Unknown", "")];
+    let titles: Vec<String> = install_candidates(&lib, "5.8", &[]).into_iter().map(|c| c.title).collect();
+    // Unknown stays: the install job still checks the download's real layout.
+    assert_eq!(titles, ["Plugin", "Unknown"]);
 }
 
 #[test]

@@ -14,6 +14,8 @@ pub struct LibraryAsset {
     pub title: String,
     pub url: String,
     pub versions: Vec<LibraryVersion>,
+    /// Fab's distribution method, e.g. "plugin" or "asset-pack" ("" if unknown).
+    pub distribution: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,10 +89,17 @@ pub fn find_updates(installed: &[LauncherEntry], library: &[LibraryAsset]) -> Ve
 
 /// Library plugins with a Windows build for engine `engine_mm` ("5.8"),
 /// minus those whose artifact folder is already installed. Sorted by title.
+/// Fab says it is a plugin (`CODE_PLUGIN`), or does not say. Asset packs and
+/// complete projects are not plugins.
+pub fn may_be_plugin(distribution: &str) -> bool {
+    distribution.is_empty() || distribution.to_ascii_uppercase().contains("PLUGIN")
+}
+
 pub fn install_candidates(library: &[LibraryAsset], engine_mm: &str, installed_folders: &[String]) -> Vec<InstallCandidate> {
     let ue = format!("UE_{engine_mm}");
     let mut out: Vec<InstallCandidate> = library
         .iter()
+        .filter(|a| may_be_plugin(&a.distribution))
         .filter_map(|a| {
             let (cl_build, artifact) = a
                 .versions

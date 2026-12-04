@@ -15,6 +15,7 @@ pub fn to_library_assets(items: &[FabAsset]) -> Vec<LibraryAsset> {
             legacy_item_id: a.legacy_item_id.clone(),
             title: a.title.clone(),
             url: a.url.clone(),
+            distribution: a.distribution_method.clone(),
             versions: a
                 .project_versions
                 .iter()

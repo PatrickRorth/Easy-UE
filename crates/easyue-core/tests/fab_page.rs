@@ -16,6 +16,7 @@ fn asset(windows: bool) -> LibraryAsset {
             engine_versions: vec!["UE_5.4".into()],
             builds: vec![(if windows { "Windows" } else { "Mac" }.into(), "1.0".into())],
         }],
+        distribution: String::new(),
     }
 }
 

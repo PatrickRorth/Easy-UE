@@ -33,6 +33,7 @@ fn maps_fab_asset_fields() {
                 engine_versions: vec!["UE_5.8".into()],
                 builds: vec![("Windows".into(), "5.8.0-61091793+++UE5+Dev-Marketplace-Windows".into())],
             }],
+            distribution: String::new(),
         }]
     );
 }
