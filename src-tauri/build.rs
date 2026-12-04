@@ -38,6 +38,8 @@ fn main() {
         "engine_extra",
         "free_space",
         "delete_engine",
+        "create_project",
+        "create_project_targets",
         "list_library",
         "engine_preview",
         "list_add_targets",

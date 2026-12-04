@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-create-project-targets"
+description = "Enables the create_project_targets command without any pre-configured scope."
+commands.allow = ["create_project_targets"]
+
+[[permission]]
+identifier = "deny-create-project-targets"
+description = "Denies the create_project_targets command without any pre-configured scope."
+commands.deny = ["create_project_targets"]

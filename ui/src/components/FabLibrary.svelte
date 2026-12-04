@@ -5,6 +5,7 @@
   import { jobRunning, jobs } from "../lib/updates.svelte";
   import InstallDialog from "./InstallDialog.svelte";
   import ProjectAddDialog from "./ProjectAddDialog.svelte";
+  import CreateProjectDialog from "./CreateProjectDialog.svelte";
 
   const PAGE = 60;
 
@@ -56,7 +57,7 @@
   });
 
   const action = (k: LibKind) =>
-    k === "plugin" ? t.lib.installToEngine : k === "assetPack" ? t.lib.addToProject : k === "project" ? null : null;
+    k === "plugin" ? t.lib.installToEngine : k === "assetPack" ? t.lib.addToProject : k === "project" ? t.lib.createProject : null;
 </script>
 
 <div class="filters">
@@ -115,6 +116,8 @@
   <InstallDialog assetId={dialog.item.assetId} onclose={() => (dialog = null)} />
 {:else if dialog?.kind === "assetPack"}
   <ProjectAddDialog assetId={dialog.item.assetId} title={dialog.item.title} onclose={() => (dialog = null)} />
+{:else if dialog?.kind === "project"}
+  <CreateProjectDialog assetId={dialog.item.assetId} title={dialog.item.title} onclose={() => (dialog = null)} />
 {/if}
 
 <style>

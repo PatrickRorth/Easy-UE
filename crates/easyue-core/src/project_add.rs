@@ -12,6 +12,26 @@ use sha1::{Digest, Sha1};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+/// The new folder for "Opret projekt": `parent/name` with a clean name that
+/// does not exist yet and is not under G:\FAB.
+pub fn project_target(parent: &Path, name: &str) -> Result<PathBuf, &'static str> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()) {
+        return Err("bad name");
+    }
+    if crate::install_paths::safe_rel(name).is_err() {
+        return Err("bad name");
+    }
+    let target = parent.join(name);
+    if is_protected(&target) {
+        return Err("protected");
+    }
+    if target.exists() {
+        return Err("exists");
+    }
+    Ok(target)
+}
+
 /// G:\FAB and everything under it (finished projects, never touched).
 pub fn is_protected(path: &Path) -> bool {
     is_protected_under(path, Path::new(r"G:\FAB"))

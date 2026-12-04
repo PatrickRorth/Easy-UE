@@ -81,6 +81,10 @@ pub const PROJECT_ADD_NOT_PACK: &str = "Kan ikke tilføjes fra EasyUE: pakken in
 pub const PROJECT_ADD_CONFLICT: &str = "Projektet har allerede filer med samme navn. Intet er ændret.";
 pub const PROJECT_ADD_NOT_OWNED: &str = "Varen er ikke i dit bibliotek endnu.";
 pub const PROJECT_ADD_NO_PROJECT: &str = "Projektet findes ikke længere.";
+pub const PROJECT_CREATE_EXISTS: &str = "Der findes allerede en mappe med det navn. Vælg et andet navn.";
+pub const PROJECT_CREATE_BAD_NAME: &str = "Navnet kan ikke bruges som mappenavn.";
+pub const PROJECT_CREATE_NOT_PROJECT: &str = "Varen er ikke et komplet projekt.";
+pub const PROJECT_CREATE_NO_PARENT: &str = "Mappen findes ikke.";
 
 pub fn project_add_editor(name: &str) -> String {
     format!("Luk Unreal Editor for {name} først.")

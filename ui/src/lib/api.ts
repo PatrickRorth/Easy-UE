@@ -270,3 +270,7 @@ export const enginePreview = (enginePath: string) => invoke<string | null>("engi
 export type LibKind = "plugin" | "assetPack" | "project" | "other";
 export type LibItem = { assetId: string; title: string; kind: LibKind; categories: string[]; image: string | null; url: string; windows: boolean; engines: string[] };
 export const listLibrary = () => invoke<LibItem[]>("list_library");
+export type CreateTargets = { defaultParent: string; defaultName: string; engines: { version: string; fits: boolean; packVersion: string | null }[] };
+export const createProjectTargets = (assetId: string) => invoke<CreateTargets>("create_project_targets", { assetId });
+export const createProject = (assetId: string, parent: string, name: string, engineVersion: string) =>
+  invoke<void>("create_project", { assetId, parent, name, engineVersion });

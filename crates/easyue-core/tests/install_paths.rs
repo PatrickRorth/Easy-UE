@@ -1,4 +1,4 @@
-use easyue_core::install_paths::{classify, layout_for, plan_asset_pack, plan_layout, safe_rel, PackageKind, PathError};
+use easyue_core::install_paths::{classify, layout_for, plan_asset_pack, plan_layout, plan_project, safe_rel, PackageKind, PathError};
 use std::path::PathBuf;
 
 #[test]
@@ -106,8 +106,10 @@ fn asset_pack_layout_rejects_outside_content() {
 }
 
 #[test]
-fn layout_for_project_is_not_installable() {
-    assert_eq!(layout_for(&n(&["A.uproject", "Content/a.uasset"])).unwrap_err(), PathError::NotInstallable);
+fn layout_for_project_is_a_project_layout() {
+    // F6: complete projects can be created ("Opret projekt").
+    assert_eq!(layout_for(&n(&["A.uproject", "Content/a.uasset"])).unwrap().0, PackageKind::Project);
+    assert_eq!(layout_for(&n(&["Docs/readme.txt"])).unwrap_err(), PathError::NotInstallable);
 }
 
 #[test]
@@ -115,4 +117,24 @@ fn layout_for_asset_pack() {
     let (k, l) = layout_for(&n(&["Content/P/a.uasset"])).unwrap();
     assert_eq!(k, PackageKind::AssetPack);
     assert_eq!(l.files.len(), 1);
+}
+
+#[test]
+fn project_layout_keeps_root_paths() {
+    let names: Vec<String> = ["Foo.uproject", "Content/Maps/a.umap", "Config/DefaultEngine.ini"].iter().map(|s| s.to_string()).collect();
+    let l = plan_project(&names).unwrap();
+    assert_eq!(l.folder, "");
+    assert_eq!(l.files.len(), 3);
+    assert_eq!(l.files[1].rel, PathBuf::from("Content").join("Maps").join("a.umap"));
+    assert_eq!(layout_for(&names).unwrap().0, PackageKind::Project);
+}
+
+#[test]
+fn project_layout_needs_exactly_one_root_uproject() {
+    let none: Vec<String> = vec!["Content/a.uasset".into()];
+    assert!(plan_project(&none).is_err());
+    let two: Vec<String> = vec!["A.uproject".into(), "B.uproject".into()];
+    assert!(plan_project(&two).is_err());
+    let bad: Vec<String> = vec!["A.uproject".into(), "../x".into()];
+    assert!(matches!(plan_project(&bad), Err(PathError::Unsafe(_))));
 }

@@ -40,6 +40,8 @@
     "allow-engine-extra",
     "allow-free-space",
     "allow-delete-engine",
+    "allow-create-project",
+    "allow-create-project-targets",
     "allow-list-library",
     "allow-engine-preview",
     "allow-list-add-targets",

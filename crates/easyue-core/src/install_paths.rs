@@ -76,11 +76,26 @@ pub fn plan_asset_pack(names: &[String]) -> Result<PluginLayout, PathError> {
     Ok(PluginLayout { folder: "Content".into(), files })
 }
 
-/// The layout for whatever the download is; projects and unknown layouts fail.
+/// A complete project: exactly one `.uproject` in the root, every file safe.
+/// `rel` is the manifest name as a path relative to the new project folder.
+pub fn plan_project(names: &[String]) -> Result<PluginLayout, PathError> {
+    if names.is_empty() {
+        return Err(PathError::Empty);
+    }
+    let roots = names.iter().filter(|n| { let n = norm(n); !n.contains('/') && n.ends_with(".uproject") }).count();
+    if roots != 1 {
+        return Err(PathError::NotInstallable);
+    }
+    let files = names.iter().map(|n| Ok(PlannedFile { manifest_name: n.clone(), rel: safe_rel(n)? })).collect::<Result<Vec<_>, PathError>>()?;
+    Ok(PluginLayout { folder: String::new(), files })
+}
+
+/// The layout for whatever the download is; unknown layouts fail.
 pub fn layout_for(names: &[String]) -> Result<(PackageKind, PluginLayout), PathError> {
     match classify(names) {
         PackageKind::Plugin => plan_layout(names).map(|l| (PackageKind::Plugin, l)),
         PackageKind::AssetPack => plan_asset_pack(names).map(|l| (PackageKind::AssetPack, l)),
+        PackageKind::Project => plan_project(names).map(|l| (PackageKind::Project, l)),
         _ => Err(PathError::NotInstallable),
     }
 }

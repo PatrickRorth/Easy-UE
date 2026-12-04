@@ -257,6 +257,175 @@ async fn job(app: &AppHandle, asset_id: &str, uproject: &Path, staging: &Path, c
     Ok(prepared.build_version)
 }
 
+// ---- "Opret projekt" (F6): a complete Fab project into a new folder ----
+
+/// A folder name from a product title: only letters, digits, space, `-` and `_`.
+fn default_project_name(title: &str) -> String {
+    let kept: String = title.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { ' ' }).collect();
+    let name = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() { "Projekt".into() } else { name.chars().take(60).collect::<String>().trim().to_string() }
+}
+
+/// The `.uproject` text with `EngineAssociation` set to `mm`; field order kept.
+fn with_engine_association(text: &str, mm: &str) -> Option<String> {
+    let mut v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    v.as_object_mut()?.insert("EngineAssociation".into(), serde_json::Value::String(mm.into()));
+    serde_json::to_string_pretty(&v).ok()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateEngine {
+    pub version: String,
+    pub fits: bool,
+    pub pack_version: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTargets {
+    pub default_parent: String,
+    pub default_name: String,
+    /// Installed engines, newest first, that some Windows version can be used with.
+    pub engines: Vec<CreateEngine>,
+}
+
+#[tauri::command]
+pub async fn create_project_targets(app: AppHandle, asset_id: String) -> Result<CreateTargets, String> {
+    let lib = checker::last_library(&app).await;
+    let asset = lib.into_iter().find(|a| a.asset_id.eq_ignore_ascii_case(&asset_id)).ok_or_else(|| texts::PROJECT_ADD_NOT_OWNED.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = Settings::load(&default_path());
+        let mut mms: Vec<String> = engines_now().into_iter().filter(|e| e.editor_exe.is_some()).map(|e| major_minor(&e.version)).collect();
+        mms.sort_by(|a, b| b.cmp(a));
+        mms.dedup();
+        let engines = mms
+            .into_iter()
+            .filter_map(|mm| {
+                let v = pick_version(&asset.versions, Some(&mm))?;
+                Some(CreateEngine { fits: fits(v, &mm), pack_version: pack_version_label(v, Some(&mm)), version: mm })
+            })
+            .collect();
+        CreateTargets {
+            default_parent: settings.project_folders.first().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+            default_name: default_project_name(&asset.title),
+            engines,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_project(app: AppHandle, asset_id: String, parent: String, name: String, engine_version: String) -> Result<(), String> {
+    let st = app.state::<InstallState>();
+    if st.busy.swap(true, Ordering::SeqCst) {
+        return Err(texts::INSTALL_BUSY.into());
+    }
+    let _guard = BusyGuard(&st);
+    let cancel = Arc::new(AtomicBool::new(false));
+    *st.cancel.lock().unwrap() = Some(cancel.clone());
+    let staging = staging_root().join(format!("{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+    let mut title = String::new();
+    let result = create_job(&app, &asset_id, Path::new(&parent), &name, &engine_version, &staging, cancel, &mut title).await;
+    let _ = std::fs::remove_dir_all(&staging);
+    match &result {
+        Ok(build) => set_job(&app, InstallJobView::Done { title: title.clone(), build_version: build.clone() }),
+        Err(message) => set_job(&app, InstallJobView::Failed { title: title.clone(), message: message.clone() }),
+    }
+    result.map(|_| ())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn create_job(app: &AppHandle, asset_id: &str, parent: &Path, name: &str, mm: &str, staging: &Path, cancel: Arc<AtomicBool>, title_out: &mut String) -> Result<String, String> {
+    if !parent.is_dir() {
+        return Err(texts::PROJECT_CREATE_NO_PARENT.into());
+    }
+    let target = easyue_core::project_add::project_target(parent, name).map_err(|e| match e {
+        "exists" => texts::PROJECT_CREATE_EXISTS.to_string(),
+        "protected" => texts::PROJECT_ADD_PROTECTED.to_string(),
+        _ => texts::PROJECT_CREATE_BAD_NAME.to_string(),
+    })?;
+    let lib = checker::last_library(app).await;
+    let asset = lib.into_iter().find(|a| a.asset_id.eq_ignore_ascii_case(asset_id)).ok_or_else(|| texts::PROJECT_ADD_NOT_OWNED.to_string())?;
+    *title_out = asset.title.clone();
+    let title = asset.title.clone();
+    let version = pick_version(&asset.versions, Some(mm)).ok_or_else(|| texts::PROJECT_ADD_NO_VERSION.to_string())?.clone();
+    set_job(app, running(&target, asset_id, &title, 0, 0, "download"));
+
+    let prepared = {
+        let auth = app.state::<AuthState>();
+        let mut guard = auth.session.lock().await;
+        let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN.to_string())?;
+        easyue_epic::refresh(session).await.map_err(|e| map_download(&DownloadError::Epic(e), parent))?;
+        let _ = token_store::save(&session.saved_json());
+        download::prepare(session, &version.artifact_id, &asset.namespace, &asset.asset_id).await.map_err(|e| match e {
+            DownloadError::BadPath(_) => texts::PROJECT_CREATE_NOT_PROJECT.to_string(),
+            e => map_download(&e, parent),
+        })?
+    };
+    if prepared.kind != PackageKind::Project {
+        return Err(texts::PROJECT_CREATE_NOT_PROJECT.into());
+    }
+    let need = (prepared.total_bytes as u64).saturating_mul(11) / 10;
+    let root = staging_root();
+    if let Some((drive, bytes)) = space_shortfall(
+        need,
+        (&drive_of(&root), procs::free_bytes(root.ancestors().find(|a| a.exists()).unwrap_or(&root))),
+        (&drive_of(parent), procs::free_bytes(parent)),
+    ) {
+        return Err(texts::install_no_space(&drive, bytes / 1_000_000 + 1));
+    }
+
+    let last_emit = Mutex::new(Instant::now() - Duration::from_secs(1));
+    let (app2, tg, t2, aid) = (app.clone(), target.clone(), title.clone(), asset_id.to_string());
+    download::download_to(&prepared, staging, cancel, move |p: Progress| {
+        let mut last = last_emit.lock().unwrap();
+        if last.elapsed() >= Duration::from_millis(250) || p.done_bytes >= p.total_bytes {
+            *last = Instant::now();
+            set_job(&app2, running(&tg, &aid, &t2, p.done_bytes, p.total_bytes, "download"));
+        }
+    })
+    .await
+    .map_err(|e| map_download(&e, parent))?;
+
+    set_job(app, running(&target, asset_id, &title, 0, 0, "copy"));
+    let rels: Vec<PathBuf> = prepared.layout.files.iter().map(|f| f.rel.clone()).collect();
+    let (st, tg, mm2) = (staging.to_path_buf(), target.clone(), mm.to_string());
+    tauri::async_runtime::spawn_blocking(move || copy_project(&st, &tg, &rels, &mm2))
+        .await
+        .map_err(|e| texts::install_failed(&e.to_string()))?
+        .map_err(|e| texts::install_failed(&e.to_string()))?;
+    Ok(prepared.build_version)
+}
+
+/// Copies the downloaded project into `target` (a folder that must not exist
+/// yet) and points the `.uproject` at the chosen engine. On any error the new
+/// folder is removed again, so nothing half-made is left.
+fn copy_project(staging: &Path, target: &Path, rels: &[PathBuf], mm: &str) -> std::io::Result<()> {
+    std::fs::create_dir(target)?;
+    let r = (|| {
+        for rel in rels {
+            let to = target.join(rel);
+            if let Some(d) = to.parent() {
+                std::fs::create_dir_all(d)?;
+            }
+            std::fs::copy(staging.join(rel), &to)?;
+        }
+        for rel in rels.iter().filter(|r| r.components().count() == 1 && r.extension().is_some_and(|e| e.eq_ignore_ascii_case("uproject"))) {
+            let p = target.join(rel);
+            if let Some(t) = with_engine_association(&std::fs::read_to_string(&p)?, mm) {
+                std::fs::write(&p, t)?;
+            }
+        }
+        Ok(())
+    })();
+    if r.is_err() {
+        let _ = std::fs::remove_dir_all(target);
+    }
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,6 +440,42 @@ mod tests {
         sort_targets(&mut v);
         let names: Vec<&str> = v.iter().map(|x| x.name.as_str()).collect();
         assert_eq!(names, ["A2", "C", "a", "b"]);
+    }
+
+    #[test]
+    fn copy_project_copies_and_cleans_up_on_failure() {
+        let (s, p) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::create_dir_all(s.path().join("Content")).unwrap();
+        std::fs::write(s.path().join("Foo.uproject"), "{\"FileVersion\": 3, \"EngineAssociation\": \"5.4\"}").unwrap();
+        std::fs::write(s.path().join("Content").join("a.uasset"), "x").unwrap();
+        let rels = vec![PathBuf::from("Foo.uproject"), PathBuf::from("Content").join("a.uasset")];
+        let target = p.path().join("Game");
+        copy_project(s.path(), &target, &rels, "5.8").unwrap();
+        assert!(target.join("Content").join("a.uasset").is_file());
+        assert!(std::fs::read_to_string(target.join("Foo.uproject")).unwrap().contains("\"5.8\""));
+        // A file missing from the download: the new folder is removed again.
+        let broken = p.path().join("Broken");
+        assert!(copy_project(s.path(), &broken, &[PathBuf::from("missing.bin")], "5.8").is_err());
+        assert!(!broken.exists());
+        // An existing folder is never written into.
+        assert!(copy_project(s.path(), &target, &rels, "5.8").is_err());
+    }
+
+    #[test]
+    fn default_name_is_a_clean_folder_name() {
+        assert_eq!(default_project_name("[FREE] Planet: Project / UE5?"), "FREE Planet Project UE5");
+        assert_eq!(default_project_name("Action RPG"), "Action RPG");
+        assert_eq!(default_project_name("???"), "Projekt");
+    }
+
+    #[test]
+    fn engine_association_is_set_and_rest_kept() {
+        let out = with_engine_association("{\n\t\"FileVersion\": 3,\n\t\"EngineAssociation\": \"5.4\",\n\t\"Category\": \"\"\n}", "5.8").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["EngineAssociation"], "5.8");
+        assert_eq!(v["FileVersion"], 3);
+        assert!(out.find("FileVersion").unwrap() < out.find("EngineAssociation").unwrap());
+        assert!(with_engine_association("not json", "5.8").is_none());
     }
 
     #[test]

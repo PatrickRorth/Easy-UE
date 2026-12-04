@@ -265,3 +265,17 @@ fn commit_refuses_protected_project() {
     let r = commit_add(s.path(), Path::new(r"G:\FAB\Proj"), &plan, record(Path::new(r"G:\FAB\Proj")), &d.path().join("x.json"));
     assert!(matches!(r, Err(AddError::Protected)));
 }
+
+#[test]
+fn project_target_rules() {
+    use easyue_core::project_add::project_target;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("Taken")).unwrap();
+    assert_eq!(project_target(dir.path(), "  My Game ").unwrap(), dir.path().join("My Game"));
+    assert!(project_target(dir.path(), "Taken").is_err());
+    assert!(project_target(dir.path(), "").is_err());
+    assert!(project_target(dir.path(), "a/b").is_err());
+    assert!(project_target(dir.path(), "CON").is_err());
+    assert!(project_target(dir.path(), "x.").is_err());
+    assert!(project_target(std::path::Path::new(r"G:\FAB\Stuff"), "New").is_err());
+}
