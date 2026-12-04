@@ -1,6 +1,6 @@
-import { months, t } from "./strings";
+import { t } from "./strings";
 
-/** "i dag 07:49", "i går", "29. nov", "29. nov 2025" */
+/** "today 07:49", "yesterday", "Nov 29", "Nov 29 2025" (in the current language) */
 export function relativeDate(iso: string | null, now = new Date()): string {
   if (!iso) return t.projects.neverOpened;
   const d = new Date(iso);
@@ -10,7 +10,7 @@ export function relativeDate(iso: string | null, now = new Date()): string {
   const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   if (diffDays === 0) return `${t.projects.today} ${hm}`;
   if (diffDays === 1) return t.projects.yesterday;
-  const base = `${d.getDate()}. ${months[d.getMonth()]}`;
+  const base = t.fmt.date(d.getDate(), t.months[d.getMonth()]);
   return d.getFullYear() === now.getFullYear() ? base : `${base} ${d.getFullYear()}`;
 }
 
@@ -31,16 +31,16 @@ export function folderOf(path: string): string {
   return i > 0 ? path.slice(0, i) : path;
 }
 
-/** Bytes as Danish GB with one decimal: 95600000000 -> "95,6" */
+/** Bytes as GB with one decimal, in the current locale: 95600000000 -> "95.6" / "95,6" */
 export const gb = (bytes: number) =>
-  (Math.max(0, bytes) / 1e9).toLocaleString("da-DK", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  (Math.max(0, bytes) / 1e9).toLocaleString(t.fmt.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-/** Seconds as "ca. 18 min", "ca. 2 t 5 min" or "under 1 min". */
+/** Seconds as "about 18 min", "about 2 h 5 min" or "under 1 min". */
 export function etaText(seconds: number): string {
   const min = Math.round(seconds / 60);
-  if (min < 1) return "under 1 min";
-  if (min < 60) return `ca. ${min} min`;
+  if (min < 1) return t.fmt.under1;
+  if (min < 60) return t.fmt.aboutMin(min);
   const h = Math.floor(min / 60);
   const m = min % 60;
-  return m ? `ca. ${h} t ${m} min` : `ca. ${h} t`;
+  return m ? t.fmt.aboutHMin(h, m) : t.fmt.aboutH(h);
 }

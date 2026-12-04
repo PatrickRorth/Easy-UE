@@ -63,8 +63,8 @@ pub(crate) fn set_job(app: &AppHandle, v: InstallJobView) {
 /// access denied) almost always means a file in the plugin is in use.
 pub fn map_io(e: &io::Error, engine: &Path, renaming: bool) -> String {
     match e.raw_os_error() {
-        Some(32) | Some(33) => return texts::INSTALL_LOCKED.into(),
-        Some(5) if renaming => return texts::INSTALL_LOCKED.into(),
+        Some(32) | Some(33) => return texts::INSTALL_LOCKED().into(),
+        Some(5) if renaming => return texts::INSTALL_LOCKED().into(),
         _ => {}
     }
     if e.kind() == io::ErrorKind::PermissionDenied {
@@ -75,13 +75,13 @@ pub fn map_io(e: &io::Error, engine: &Path, renaming: bool) -> String {
 
 pub(crate) fn map_download(e: &DownloadError, engine: &Path) -> String {
     match e {
-        DownloadError::Epic(EpicError::LoginFailed) => texts::INSTALL_NOT_LOGGED_IN.into(),
-        DownloadError::Epic(_) | DownloadError::Network(_) => texts::INSTALL_NETWORK.into(),
-        DownloadError::BadPath(PathError::NotInstallable) => texts::INSTALL_NOT_PLUGIN.into(),
-        DownloadError::BadPath(_) => texts::INSTALL_BAD_PATH.into(),
-        DownloadError::HashMismatch(_) => texts::INSTALL_HASH_BAD.into(),
-        DownloadError::Cancelled => texts::INSTALL_CANCELLED.into(),
-        DownloadError::DiskFull => texts::DISK_FULL.into(),
+        DownloadError::Epic(EpicError::LoginFailed) => texts::INSTALL_NOT_LOGGED_IN().into(),
+        DownloadError::Epic(_) | DownloadError::Network(_) => texts::INSTALL_NETWORK().into(),
+        DownloadError::BadPath(PathError::NotInstallable) => texts::INSTALL_NOT_PLUGIN().into(),
+        DownloadError::BadPath(_) => texts::INSTALL_BAD_PATH().into(),
+        DownloadError::HashMismatch(_) => texts::INSTALL_HASH_BAD().into(),
+        DownloadError::Cancelled => texts::INSTALL_CANCELLED().into(),
+        DownloadError::DiskFull => texts::DISK_FULL().into(),
         DownloadError::Io(io) => map_io(io, engine, false),
     }
 }
@@ -98,13 +98,13 @@ pub(crate) fn epic_engine(path: &str) -> Result<Engine, String> {
     engines_now()
         .into_iter()
         .find(|e| normalize_path(&e.path) == want && e.source == EngineSource::Launcher)
-        .ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE.to_string())
+        .ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE().to_string())
 }
 
 /// Epic Launcher rewrites its own files while running (spec 5.1).
 pub(crate) fn check_epic_closed() -> Result<(), String> {
     if procs::epic_launcher_running(&procs::running_exe_paths()) {
-        return Err(texts::EPIC_RUNNING.into());
+        return Err(texts::EPIC_RUNNING().into());
     }
     Ok(())
 }
@@ -129,7 +129,7 @@ struct Target {
 async fn run_job(app: &AppHandle, engine_path: &str, target: Target) -> Result<(), String> {
     let st = app.state::<InstallState>();
     if st.busy.swap(true, Ordering::SeqCst) {
-        return Err(texts::INSTALL_BUSY.into());
+        return Err(texts::INSTALL_BUSY().into());
     }
     let _guard = BusyGuard(&st);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -169,18 +169,18 @@ async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicB
     let prepared = {
         let auth = app.state::<AuthState>();
         let mut guard = auth.session.lock().await;
-        let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN.to_string())?;
+        let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN().to_string())?;
         easyue_epic::refresh(session).await.map_err(|e| map_download(&DownloadError::Epic(e), &engine.path))?;
         let _ = token_store::save(&session.saved_json());
         download::prepare(session, &t.artifact_id, &t.namespace, &t.asset_id).await.map_err(|e| map_download(&e, &engine.path))?
     };
 
     if prepared.kind != PackageKind::Plugin {
-        return Err(texts::INSTALL_NOT_PLUGIN.into());
+        return Err(texts::INSTALL_NOT_PLUGIN().into());
     }
     let folder = prepared.layout.folder.clone();
     if t.is_update && !folder.eq_ignore_ascii_case(&t.artifact_id) {
-        return Err(texts::INSTALL_FOLDER_MISMATCH.into());
+        return Err(texts::INSTALL_FOLDER_MISMATCH().into());
     }
     fresh_target_free(t.is_update, plugin_dir(&engine.path, &folder).exists())?;
     let (build_mm, engine_mm) = (major_minor(&prepared.build_version), major_minor(&engine.version));
@@ -250,7 +250,7 @@ async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicB
         install_size: prepared.total_bytes as u64,
     };
     let epic_saved = plugin_epic::save_plugin_epic_state(&paths, &engine.path, &folder)
-        .inspect_err(|e| eprintln!("EasyUE: Epic-status for {folder} kunne ikke gemmes: {e}"))
+        .inspect_err(|e| eprintln!("EasyUE: Epic status for {folder} could not be saved: {e}"))
         .is_ok();
     if epic_saved {
         plugin_epic::save_pending_records(&engine.path, &record, &prepared.manifest_raw).map_err(|e| map_io(&e, &engine.path, false))?;
@@ -288,7 +288,7 @@ fn update_still_needed(latest_cl: u64, installed: Option<&str>) -> bool {
 /// A fresh install never replaces an existing folder (its undo would delete it).
 fn fresh_target_free(is_update: bool, exists: bool) -> Result<(), String> {
     if !is_update && exists {
-        return Err(texts::INSTALL_FOLDER_EXISTS.into());
+        return Err(texts::INSTALL_FOLDER_EXISTS().into());
     }
     Ok(())
 }
@@ -311,13 +311,13 @@ pub async fn update_plugin(app: AppHandle, engine_path: String, artifact_id: Str
         .await
         .into_iter()
         .find(|u| normalize_path(&u.engine_path) == want && u.artifact_id.eq_ignore_ascii_case(&artifact_id))
-        .ok_or_else(|| texts::INSTALL_NOT_FOUND.to_string())?;
+        .ok_or_else(|| texts::INSTALL_NOT_FOUND().to_string())?;
     if !u.installable {
-        return Err(texts::INSTALL_NOT_INSTALLABLE.into());
+        return Err(texts::INSTALL_NOT_INSTALLABLE().into());
     }
     let previous_build = installed_build(Path::new(&engine_path), &artifact_id);
     if !update_still_needed(u.latest_cl, previous_build.as_deref()) {
-        return Err(texts::INSTALL_ALREADY_CURRENT.into());
+        return Err(texts::INSTALL_ALREADY_CURRENT().into());
     }
     let target = Target {
         artifact_id: u.artifact_id,
@@ -337,7 +337,7 @@ pub async fn install_plugin(app: AppHandle, engine_path: String, asset_id: Strin
         .into_iter()
         .find(|a| a.asset_id == asset_id)
         .map(|a| a.title)
-        .ok_or_else(|| texts::INSTALL_NOT_FOUND.to_string())?;
+        .ok_or_else(|| texts::INSTALL_NOT_FOUND().to_string())?;
     let previous_build = installed_build(Path::new(&engine_path), &artifact_id);
     let target = Target { artifact_id, asset_id, namespace, title, previous_build, is_update: false };
     run_job(&app, &engine_path, target).await
@@ -347,7 +347,7 @@ pub async fn install_plugin(app: AppHandle, engine_path: String, asset_id: Strin
 pub async fn undo_plugin(app: AppHandle, engine_path: String, folder: String) -> Result<(), String> {
     let st = app.state::<InstallState>();
     if st.busy.swap(true, Ordering::SeqCst) {
-        return Err(texts::INSTALL_BUSY.into());
+        return Err(texts::INSTALL_BUSY().into());
     }
     let _guard = BusyGuard(&st);
     let engine = epic_engine(&engine_path)?;
@@ -367,14 +367,14 @@ pub async fn undo_plugin(app: AppHandle, engine_path: String, folder: String) ->
     .map_err(|e| texts::install_failed(&e.to_string()))?;
     match r {
         Ok(()) => {}
-        Err(None) => return Err(texts::UNDO_NOTHING.into()),
+        Err(None) => return Err(texts::UNDO_NOTHING().into()),
         Err(Some(e)) => return Err(map_io(e.io(), &engine.path, true)),
     }
     // Epic's records go back to what they were before the install.
     plugin_epic::clear_pending(&engine.path, &folder2);
     if plugin_epic::epic_prev_dir(&engine.path, &folder2).join("state.json").is_file() {
         if let Err(e) = plugin_epic::restore_plugin_epic_state(&EpicPaths::system(), &engine.path, &folder2) {
-            eprintln!("EasyUE: Epic-poster for {folder2} kunne ikke rulles tilbage: {e}");
+            eprintln!("EasyUE: Epic records for {folder2} could not be rolled back: {e}");
         }
     }
     set_job(&app, InstallJobView::Idle);
@@ -435,22 +435,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn io_errors_map_to_danish_texts() {
+    fn io_errors_map_to_texts() {
         let e = Path::new(r"F:\UE_5.8");
-        assert_eq!(map_io(&io::Error::from_raw_os_error(32), e, false), texts::INSTALL_LOCKED);
-        assert_eq!(map_io(&io::Error::from_raw_os_error(5), e, true), texts::INSTALL_LOCKED);
+        assert_eq!(map_io(&io::Error::from_raw_os_error(32), e, false), texts::INSTALL_LOCKED());
+        assert_eq!(map_io(&io::Error::from_raw_os_error(5), e, true), texts::INSTALL_LOCKED());
         assert_eq!(map_io(&io::Error::from_raw_os_error(5), e, false), texts::install_no_write(r"F:\UE_5.8"));
         assert_eq!(map_io(&io::Error::from(io::ErrorKind::PermissionDenied), e, false), texts::install_no_write(r"F:\UE_5.8"));
-        assert!(map_io(&io::Error::other("x"), e, false).starts_with("Installationen fejlede"));
+        assert!(map_io(&io::Error::other("x"), e, false).starts_with("The installation failed"));
     }
 
     #[test]
     fn download_errors_never_leak_urls() {
         let e = Path::new(r"F:\UE_5.8");
-        assert_eq!(map_download(&DownloadError::Network("cdn.example svarede ikke".into()), e), texts::INSTALL_NETWORK);
-        assert_eq!(map_download(&DownloadError::HashMismatch("a.dll".into()), e), texts::INSTALL_HASH_BAD);
-        assert_eq!(map_download(&DownloadError::Epic(EpicError::LoginFailed), e), texts::INSTALL_NOT_LOGGED_IN);
-        assert_eq!(map_download(&DownloadError::Cancelled, e), texts::INSTALL_CANCELLED);
+        assert_eq!(map_download(&DownloadError::Network("cdn.example did not respond".into()), e), texts::INSTALL_NETWORK());
+        assert_eq!(map_download(&DownloadError::HashMismatch("a.dll".into()), e), texts::INSTALL_HASH_BAD());
+        assert_eq!(map_download(&DownloadError::Epic(EpicError::LoginFailed), e), texts::INSTALL_NOT_LOGGED_IN());
+        assert_eq!(map_download(&DownloadError::Cancelled, e), texts::INSTALL_CANCELLED());
     }
 
     #[test]
@@ -465,7 +465,7 @@ mod tests {
     fn fresh_install_never_overwrites_a_folder() {
         // Review I5.
         assert!(fresh_target_free(false, false).is_ok());
-        assert_eq!(fresh_target_free(false, true).unwrap_err(), texts::INSTALL_FOLDER_EXISTS);
+        assert_eq!(fresh_target_free(false, true).unwrap_err(), texts::INSTALL_FOLDER_EXISTS());
         assert!(fresh_target_free(true, true).is_ok());
     }
 

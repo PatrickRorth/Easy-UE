@@ -46,6 +46,7 @@ fn main() {
         .manage(installer::InstallState::new())
         .manage(fab_view::FabState::default())
         .setup(|app| {
+            texts::set_danish(easyue_core::settings::Settings::load(&easyue_core::settings::default_path()).is_danish());
             aumid::register();
             aumid::ensure_shortcut();
             tray::create(app.handle())?;
@@ -106,6 +107,7 @@ fn main() {
             engines_job::engine_extra,
             engines_job::free_space,
             engines_job::delete_engine,
+            commands::set_language,
             commands::launch_engine,
             engines_job::change_engine_parts,
             engines_job::installed_parts,
@@ -122,5 +124,5 @@ fn main() {
             fab_view::fab_bar,
         ])
         .run(tauri::generate_context!())
-        .expect("EasyUE kunne ikke starte");
+        .expect("EasyUE could not start");
 }

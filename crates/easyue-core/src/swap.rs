@@ -197,7 +197,7 @@ pub fn commit_install(
 /// Rolls back the last install or update of `folder`.
 pub fn undo(fs: &dyn Fs, engine: &Path, folder: &str, list: &mut InstalledList, list_path: &Path) -> Result<(), SwapError> {
     let Some(old) = list.get(engine, folder).cloned() else {
-        return Err(SwapError::Io { step: "undo", source: io::Error::new(io::ErrorKind::NotFound, "ingen fortryd") });
+        return Err(SwapError::Io { step: "undo", source: io::Error::new(io::ErrorKind::NotFound, "nothing to undo") });
     };
     let target = plugin_dir(engine, folder);
     let backup = backup_dir(engine, folder);
@@ -272,7 +272,7 @@ pub fn recover(engine: &Path, list: &mut InstalledList, list_path: &Path) -> Vec
                         let _ = list.save(list_path);
                     }
                     remove_dir(&prev);
-                    acts.push(format!("{}: ny version gjort færdig", j.folder));
+                    acts.push(format!("{}: new version finished", j.folder));
                 } else {
                     if !target.exists() && backup.exists() {
                         let _ = ensure_parent(&target);
@@ -292,7 +292,7 @@ pub fn recover(engine: &Path, list: &mut InstalledList, list_path: &Path) -> Vec
                     apply_undo(list, engine, &j.folder, j.entry);
                     let _ = list.save(list_path);
                     remove_dir(&tmp);
-                    acts.push(format!("{}: fortryd gjort færdig", j.folder));
+                    acts.push(format!("{}: undo finished", j.folder));
                 } else if tmp.exists() {
                     // Roll back: the backup may already be in place.
                     if target.exists() && !backup.exists() {
@@ -303,14 +303,14 @@ pub fn recover(engine: &Path, list: &mut InstalledList, list_path: &Path) -> Vec
                         let _ = ensure_parent(&target);
                         let _ = std::fs::rename(&tmp, &target);
                     }
-                    acts.push(format!("{}: fortryd rullet tilbage", j.folder));
+                    acts.push(format!("{}: undo rolled back", j.folder));
                 }
             }
         }
         clear_journal(engine);
     } else if jp.exists() {
         clear_journal(engine);
-        acts.push("ulæselig journal fjernet".into());
+        acts.push("unreadable journal removed".into());
     }
     if let Ok(rd) = std::fs::read_dir(staging_root(engine)) {
         for e in rd.flatten() {

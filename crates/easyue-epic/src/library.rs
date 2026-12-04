@@ -58,8 +58,8 @@ where
         match status {
             200 => {}
             401 => return Err(EpicError::LoginFailed),
-            403 => return Err(EpicError::LibraryUnavailable("Fab afviste forespørgslen (403)".into())),
-            s => return Err(EpicError::LibraryUnavailable(format!("Fab svarede {s}"))),
+            403 => return Err(EpicError::LibraryUnavailable("Fab refused the request (403)".into())),
+            s => return Err(EpicError::LibraryUnavailable(format!("Fab answered {s}"))),
         }
         let page: FabLibrary =
             serde_json::from_str(&body).map_err(|_| EpicError::LibraryUnavailable("uventet svar fra Fab".into()))?;
@@ -99,7 +99,7 @@ pub async fn fetch_library(session: &mut Session) -> Result<Vec<LibraryAsset>, E
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(30))
         .build()
-        .map_err(|_| EpicError::Network("kunne ikke starte HTTP-klient".into()))?;
+        .map_err(|_| EpicError::Network("could not start the HTTP client".into()))?;
     let mut result = fetch_once(&client, &account, &token).await;
     if matches!(result, Err(ref e) if !matches!(e, EpicError::LoginFailed)) {
         tokio::time::sleep(Duration::from_secs(2)).await;

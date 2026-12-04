@@ -42,6 +42,7 @@ export interface ProjectView {
 
 export interface Settings {
   projectFolders: string[];
+  language: string;
 }
 
 export interface AuthStatus {
@@ -106,6 +107,7 @@ export const listProjects = () => invoke<ProjectView[]>("list_projects");
 export const launchProject = (uprojectPath: string) => invoke<void>("launch_project", { uprojectPath });
 export const launchEngine = (enginePath: string) => invoke<void>("launch_engine", { enginePath });
 export const getSettings = () => invoke<Settings>("get_settings");
+export const setLanguage = (language: string) => invoke<Settings>("set_language", { language });
 export const addProjectFolder = (path: string) => invoke<Settings>("add_project_folder", { path });
 export const removeProjectFolder = (path: string) => invoke<Settings>("remove_project_folder", { path });
 

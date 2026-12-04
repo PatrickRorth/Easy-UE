@@ -54,7 +54,7 @@ fn is_folder(i: &ItemFile, folder: &str) -> bool {
 /// (engine item, the plugin's item if any).
 fn find(paths: &EpicPaths, engine: &Path, folder: &str) -> io::Result<(Vec<ItemFile>, ItemFile, Option<ItemFile>)> {
     let items = list_items(&paths.manifests_dir);
-    let eng = engine_item(&items, engine).cloned().ok_or_else(|| not_found("motoren findes ikke i Epic Launcher"))?;
+    let eng = engine_item(&items, engine).cloned().ok_or_else(|| not_found("the engine is not in Epic Launcher"))?;
     let plugin = plugin_items(&items, &eng.guid()).into_iter().find(|i| is_folder(i, folder)).cloned();
     Ok((items, eng, plugin))
 }

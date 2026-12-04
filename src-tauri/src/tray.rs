@@ -26,13 +26,13 @@ pub fn show_main(app: &AppHandle) {
 }
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", texts::MENU_OPEN, true, None::<&str>)?;
-    let check = MenuItem::with_id(app, "check", texts::MENU_CHECK, true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", texts::MENU_QUIT, true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", texts::MENU_OPEN(), true, None::<&str>)?;
+    let check = MenuItem::with_id(app, "check", texts::MENU_CHECK(), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", texts::MENU_QUIT(), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &check, &PredefinedMenuItem::separator(app)?, &quit])?;
     let tray = TrayIconBuilder::with_id("main")
         .icon(Image::from_bytes(ICON)?)
-        .tooltip(texts::TIP_LOGGED_OUT)
+        .tooltip(texts::TIP_LOGGED_OUT())
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -58,15 +58,15 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 pub fn tooltip(logged_in: bool, offline: bool, view: &CheckStateView) -> String {
     let total = view.last_good.as_ref().map_or(0, |v| v.total());
     if offline {
-        texts::TIP_OFFLINE.into()
+        texts::TIP_OFFLINE().into()
     } else if !logged_in {
-        texts::TIP_LOGGED_OUT.into()
+        texts::TIP_LOGGED_OUT().into()
     } else if matches!(view.status, CheckStatus::Failed { .. }) {
-        texts::TIP_FAILED.into()
+        texts::TIP_FAILED().into()
     } else if total > 0 {
         texts::tip_updates(total)
     } else {
-        texts::TIP_UP_TO_DATE.into()
+        texts::TIP_UP_TO_DATE().into()
     }
 }
 

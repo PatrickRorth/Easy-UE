@@ -168,7 +168,7 @@ pub async fn fab_show(app: AppHandle, x: f64, y: f64, w: f64, h: f64) -> Result<
     {
         let _creating = st.creating.lock().await;
         if app.get_webview(FAB_WEBVIEW).is_none() {
-            let win = app.get_window("main").ok_or("hovedvinduet mangler")?;
+            let win = app.get_window("main").ok_or("main window missing")?;
             win.add_child(builder(&app), LogicalPosition::new(x, y), LogicalSize::new(w, h)).map_err(|e| e.to_string())?;
         }
     }

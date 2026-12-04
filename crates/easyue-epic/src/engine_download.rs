@@ -57,7 +57,7 @@ fn dir_of(u: &reqwest::Url) -> String {
     }
 }
 
-const EPIC_DOWN: &str = "Epic svarer ikke lige nu. Prøv igen senere.";
+const EPIC_DOWN: &str = "Epic is not responding right now. Try again later.";
 
 /// Newest Windows build of `app_name` (e.g. "UE_5.8"). Call with the session
 /// lock held, after `refresh`.
@@ -67,7 +67,7 @@ pub async fn fetch_engine_manifest(session: &mut Session, app_name: &str) -> Res
     let assets = with_timeout(async { egs.try_list_assets(None, None).await.map_err(crate::engines::map_assets_err) })
         .await
         .map_err(|_| DownloadError::Network(EPIC_DOWN.into()))?;
-    let a = assets.into_iter().find(|a| a.app_name == app_name).ok_or_else(|| DownloadError::Network(format!("{app_name} findes ikke hos Epic")))?;
+    let a = assets.into_iter().find(|a| a.app_name == app_name).ok_or_else(|| DownloadError::Network(format!("{app_name} is not available from Epic")))?;
     let am = with_timeout(async {
         egs.try_asset_manifest(Some("Windows".into()), Some("Live".into()), Some("ue".into()), Some(a.catalog_item_id.clone()), Some(app_name.into()))
             .await
@@ -80,7 +80,7 @@ pub async fn fetch_engine_manifest(session: &mut Session, app_name: &str) -> Res
     })?;
     let el = am.elements.into_iter().next().ok_or_else(|| DownloadError::Network(EPIC_DOWN.into()))?;
     let dirs: Vec<String> = el.manifests.iter().map(|m| dir_of(&m.uri)).collect();
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(120)).build().map_err(|_| DownloadError::Network("kunne ikke starte HTTP-klient".into()))?;
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(120)).build().map_err(|_| DownloadError::Network("could not start the HTTP client".into()))?;
     let mut last = EPIC_DOWN.to_string();
     for (i, m) in el.manifests.iter().enumerate() {
         let mut url = m.uri.clone();
@@ -88,11 +88,11 @@ pub async fn fetch_engine_manifest(session: &mut Session, app_name: &str) -> Res
             url.query_pairs_mut().append_pair(&q.name, &q.value);
         }
         let Some(raw) = fetch_bytes(&client, url.as_str()).await else {
-            last = format!("{} svarede ikke", host(m.uri.as_str()));
+            last = format!("{} did not respond", host(m.uri.as_str()));
             continue;
         };
         let Ok(tags) = read_file_tags(&raw) else {
-            last = format!("{} sendte et ulæseligt manifest", host(m.uri.as_str()));
+            last = format!("{} sent an unreadable manifest", host(m.uri.as_str()));
             continue;
         };
         let Some(mut man) = DownloadManifest::parse(raw.clone()) else { continue };
@@ -220,11 +220,11 @@ async fn run(m: &EngineManifest, names: &[String], bps: &Path, cancel: &AtomicBo
     let mut done = total - todo_bytes;
     on_progress(Progress { done_bytes: done, total_bytes: total });
 
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(60)).build().map_err(|_| DownloadError::Network("kunne ikke starte HTTP-klient".into()))?;
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(60)).build().map_err(|_| DownloadError::Network("could not start the HTTP client".into()))?;
     // Every part in download order, for look-ahead and use counts.
     let mut flat: Vec<(String, String)> = Vec::new(); // (guid, link)
     for n in &todo {
-        let f = m.files.get(n).ok_or_else(|| DownloadError::Network("manifestet mangler en fil".into()))?;
+        let f = m.files.get(n).ok_or_else(|| DownloadError::Network("the manifest is missing a file".into()))?;
         for c in &f.file_chunk_parts {
             let link = c.link.as_ref().ok_or_else(|| DownloadError::Network("manifest uden chunk-adresse".into()))?;
             flat.push((c.guid.clone(), link.to_string()));
@@ -270,7 +270,7 @@ async fn run(m: &EngineManifest, names: &[String], bps: &Path, cancel: &AtomicBo
                         cache.insert(g, data, std::slice::from_ref(&part.guid));
                     }
                 }
-                let chunk = cache.get(&part.guid).ok_or_else(|| DownloadError::Network("chunk mangler".into()))?;
+                let chunk = cache.get(&part.guid).ok_or_else(|| DownloadError::Network("chunk missing".into()))?;
                 if !write_part(&mut file, &mut h, chunk, part.offset as u32, part.size as u32).map_err(map_io_err)? {
                     return Err(DownloadError::HashMismatch(f.filename.clone()));
                 }

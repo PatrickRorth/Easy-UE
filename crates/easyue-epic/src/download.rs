@@ -26,11 +26,11 @@ const TRIES: usize = 3;
 pub enum DownloadError {
     #[error("{0}")]
     Epic(EpicError),
-    #[error("mistænkelig sti i manifestet: {0:?}")]
+    #[error("suspicious path in the manifest: {0:?}")]
     BadPath(PathError),
     #[error("forkert kontrolsum: {0}")]
     HashMismatch(String),
-    #[error("netværk: {0}")]
+    #[error("network: {0}")]
     Network(String),
     #[error("afbrudt")]
     Cancelled,
@@ -77,19 +77,19 @@ pub async fn prepare(session: &mut Session, artifact_id: &str, namespace: &str, 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .build()
-        .map_err(|_| DownloadError::Network("kunne ikke starte HTTP-klient".into()))?;
+        .map_err(|_| DownloadError::Network("could not start the HTTP client".into()))?;
     // The raw bytes are kept: Epic's records store this exact manifest.
     for (i, base) in info.distribution_point_base_urls.iter().enumerate() {
         let Some(point) = info.get_distribution_point_by_base_url(base) else { continue };
         let raw = match fetch_bytes(&client, &point.manifest_url).await {
             Some(r) => r,
             None => {
-                last = format!("{} svarede ikke", host(base));
+                last = format!("{} did not respond", host(base));
                 continue;
             }
         };
         let Some(mut m) = DownloadManifest::parse(raw.clone()) else {
-            last = format!("{} sendte et ulæseligt manifest", host(base));
+            last = format!("{} sent an unreadable manifest", host(base));
             continue;
         };
         set_source_url(&mut m, base);
@@ -224,7 +224,7 @@ pub(crate) async fn fetch_chunk(client: &reqwest::Client, urls: &[String]) -> Re
         }
         last = host(u);
     }
-    Err(DownloadError::Network(format!("{last} svarede ikke")))
+    Err(DownloadError::Network(format!("{last} did not respond")))
 }
 
 /// Downloads every file into `staging/<rel>`. Needs no session.
@@ -242,7 +242,7 @@ async fn run(p: &PreparedDownload, staging: &Path, cancel: &AtomicBool, on_progr
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .build()
-        .map_err(|_| DownloadError::Network("kunne ikke starte HTTP-klient".into()))?;
+        .map_err(|_| DownloadError::Network("could not start the HTTP client".into()))?;
     let total = p.download_bytes as u64;
     let mut done = 0u64;
     let ordered: Vec<&FileManifestList> = p.layout.files.iter().map(|f| &p.files[&f.manifest_name]).collect();

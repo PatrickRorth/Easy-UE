@@ -49,9 +49,9 @@ pub fn plan_still_valid(plan_build: &str, remote_build: &str) -> bool {
 
 pub fn map_engine_err(e: &DownloadError, engine: &Path) -> String {
     match e {
-        DownloadError::DiskFull => texts::DISK_FULL.into(),
-        DownloadError::Epic(EpicError::LoginFailed) => texts::INSTALL_NOT_LOGGED_IN.into(),
-        DownloadError::Epic(_) | DownloadError::Network(_) => texts::EPIC_DOWN.into(),
+        DownloadError::DiskFull => texts::DISK_FULL().into(),
+        DownloadError::Epic(EpicError::LoginFailed) => texts::INSTALL_NOT_LOGGED_IN().into(),
+        DownloadError::Epic(_) | DownloadError::Network(_) => texts::EPIC_DOWN().into(),
         other => map_download(other, engine),
     }
 }
@@ -121,7 +121,7 @@ fn registry_update(f: impl FnOnce(&mut EngineRegistry)) {
     let mut r = EngineRegistry::load(&p);
     f(&mut r);
     if let Err(e) = r.save(&p) {
-        eprintln!("EasyUE: engine-parts.json kunne ikke gemmes: {e}");
+        eprintln!("EasyUE: engine-parts.json could not be saved: {e}");
     }
 }
 
@@ -153,7 +153,7 @@ where
 {
     let st = app.state::<InstallState>();
     if st.busy.swap(true, Ordering::SeqCst) {
-        return Err(texts::INSTALL_BUSY.into());
+        return Err(texts::INSTALL_BUSY().into());
     }
     let _guard = BusyGuard(&st);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -174,7 +174,7 @@ where
 async fn remote_manifest(app: &AppHandle, app_name: &str, engine: &Path) -> Result<EngineManifest, String> {
     let auth = app.state::<AuthState>();
     let mut guard = auth.session.lock().await;
-    let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN.to_string())?;
+    let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN().to_string())?;
     easyue_epic::refresh(session).await.map_err(|e| map_engine_err(&DownloadError::Epic(e), engine))?;
     let _ = token_store::save(&session.saved_json());
     engine_download::fetch_engine_manifest(session, app_name).await.map_err(|e| map_engine_err(&e, engine))
@@ -249,7 +249,7 @@ async fn run_engine(app: &AppHandle, m: &EngineManifest, plan: EnginePlan, title
     .map_err(|e| texts::install_failed(&e.to_string()))?;
     let committed = r.map_err(|e| crate::installer::map_io(e.io(), &root, true))?;
     if !committed {
-        return Err(texts::ENGINE_COMMIT_WAITING.into());
+        return Err(texts::ENGINE_COMMIT_WAITING().into());
     }
     registry_update(|reg| mark_finished(reg, &root, plan.install_tags.clone()));
     Ok(plan.build_version.clone())
@@ -268,12 +268,12 @@ fn app_name_of(engine: &Path) -> Option<String> {
 fn local_state(engine: &Path) -> Result<(String, String, Vec<FileEntry>, BTreeSet<String>), String> {
     let epic = EpicPaths::system();
     let items = list_items(&epic.manifests_dir);
-    let item = engine_item(&items, engine).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE.to_string())?;
+    let item = engine_item(&items, engine).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE().to_string())?;
     let guid = item.guid();
     let version = item.json["AppVersionString"].as_str().unwrap_or("").to_string();
-    let raw = std::fs::read(engine.join(".egstore").join(format!("{guid}.manifest"))).map_err(|_| texts::ENGINE_NO_MANIFEST.to_string())?;
-    let tags = read_file_tags(&raw).map_err(|_| texts::ENGINE_NO_MANIFEST.to_string())?;
-    let entries = engine_download::parse_local_manifest(raw).ok_or_else(|| texts::ENGINE_NO_MANIFEST.to_string())?;
+    let raw = std::fs::read(engine.join(".egstore").join(format!("{guid}.manifest"))).map_err(|_| texts::ENGINE_NO_MANIFEST().to_string())?;
+    let tags = read_file_tags(&raw).map_err(|_| texts::ENGINE_NO_MANIFEST().to_string())?;
+    let entries = engine_download::parse_local_manifest(raw).ok_or_else(|| texts::ENGINE_NO_MANIFEST().to_string())?;
     let reg = EngineRegistry::load(&registry_path());
     let chosen: BTreeSet<String> = match reg.get(engine) {
         Some(e) => e.tags.iter().cloned().collect(),
@@ -311,19 +311,19 @@ fn part_sizes(entries: &[FileEntry], only: &BTreeSet<String>) -> Vec<PartInfo> {
             }
         }
     }
-    sizes.into_iter().map(|(tag, bytes)| PartInfo { label: easyue_core::manifest_tags::part_label(&tag), tag, bytes }).collect()
+    sizes.into_iter().map(|(tag, bytes)| PartInfo { label: easyue_core::manifest_tags::part_label(&tag, texts::danish()), tag, bytes }).collect()
 }
 
 #[tauri::command]
 pub async fn engine_update_info(app: AppHandle, engine_path: String) -> Result<EngineUpdateInfo, String> {
     let engine = epic_engine(&engine_path)?;
-    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE.to_string())?;
+    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE().to_string())?;
     let m = remote_manifest(&app, &app_name, &engine.path).await?;
     let root = engine.path.clone();
     let new_entries = m.entries.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (_, _, old, chosen) = local_state(&root)?;
-        let d = engine_diff::diff(&old, &new_entries, &chosen, |n| root.join(n).exists()).map_err(|_| texts::INSTALL_BAD_PATH.to_string())?;
+        let d = engine_diff::diff(&old, &new_entries, &chosen, |n| root.join(n).exists()).map_err(|_| texts::INSTALL_BAD_PATH().to_string())?;
         Ok(EngineUpdateInfo { download_bytes: d.download_bytes, eta_seconds: eta_seconds(d.download_bytes, measured_bps()), new_parts: part_sizes(&new_entries, &d.new_tags) })
     })
     .await
@@ -333,8 +333,8 @@ pub async fn engine_update_info(app: AppHandle, engine_path: String) -> Result<E
 #[tauri::command]
 pub async fn update_engine(app: AppHandle, engine_path: String) -> Result<(), String> {
     let engine = epic_engine(&engine_path)?;
-    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE.to_string())?;
-    let title = format!("Opdaterer {}", engine_label(&app_name));
+    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE().to_string())?;
+    let title = texts::job_updating(&engine_label(&app_name));
     let app2 = app.clone();
     with_job(&app, title.clone(), async move |cancel| {
         check_editor_closed(&engine)?;
@@ -346,13 +346,13 @@ pub async fn update_engine(app: AppHandle, engine_path: String) -> Result<(), St
         let new_entries = m.entries.clone();
         let (guid, version, diff, chosen) = tauri::async_runtime::spawn_blocking(move || {
             let (guid, version, old, chosen) = local_state(&r2)?;
-            let d = engine_diff::diff(&old, &new_entries, &chosen, |n| r2.join(n).exists()).map_err(|_| texts::INSTALL_BAD_PATH.to_string())?;
+            let d = engine_diff::diff(&old, &new_entries, &chosen, |n| r2.join(n).exists()).map_err(|_| texts::INSTALL_BAD_PATH().to_string())?;
             Ok::<_, String>((guid, version, d, chosen))
         })
         .await
         .map_err(|e| e.to_string())??;
         if version == m.build_version {
-            return Err(texts::ENGINE_ALREADY_CURRENT.into());
+            return Err(texts::ENGINE_ALREADY_CURRENT().into());
         }
         check_space(&root, space_need(diff.download_bytes, diff.replace_bytes))?;
         std::fs::create_dir_all(new_manifest_path(&root).parent().unwrap()).map_err(|e| crate::installer::map_io(&e, &root, false))?;
@@ -388,8 +388,8 @@ fn discard_plan(root: &Path) {
 #[tauri::command]
 pub async fn resume_engine(app: AppHandle, engine_path: String) -> Result<(), String> {
     let root = PathBuf::from(&engine_path);
-    let plan = engine_swap::load_plan(&root).ok_or_else(|| texts::ENGINE_NOTHING_TO_RESUME.to_string())?;
-    let title = format!("{} {}", if plan.is_new { "Installerer" } else { "Opdaterer" }, engine_label(&plan.app_name));
+    let plan = engine_swap::load_plan(&root).ok_or_else(|| texts::ENGINE_NOTHING_TO_RESUME().to_string())?;
+    let title = if plan.is_new { texts::job_installing(&engine_label(&plan.app_name)) } else { texts::job_updating(&engine_label(&plan.app_name)) };
     let app2 = app.clone();
     let r = with_job(&app, title.clone(), async move |cancel| {
         if !plan.is_new {
@@ -409,13 +409,13 @@ pub async fn resume_engine(app: AppHandle, engine_path: String) -> Result<(), St
         }
         // A rollback that could not finish earlier is retried before new files come in.
         if engine_swap::journal_phase(&root).is_some() && engine_swap::recover_engine(&EpicPaths::system(), &root) == Some("rollback_incomplete") {
-            return Err(texts::ENGINE_ROLLBACK_INCOMPLETE.into());
+            return Err(texts::ENGINE_ROLLBACK_INCOMPLETE().into());
         }
         running(&app2, &root, &title, "download", 0, 0);
         let m = remote_manifest(&app2, &plan.app_name, &root).await?;
         if !plan_still_valid(&plan.build_version, &m.build_version) {
             discard_plan(&root);
-            return Err(texts::ENGINE_PLAN_STALE.into());
+            return Err(texts::ENGINE_PLAN_STALE().into());
         }
         if !new_manifest_path(&root).exists() {
             std::fs::write(new_manifest_path(&root), &m.raw).map_err(|e| crate::installer::map_io(&e, &root, false))?;
@@ -509,12 +509,12 @@ pub async fn engine_extra(engine_path: String) -> EngineExtra {
             None => match local_state(&root) {
                 Ok((_, _, _, c)) => c.into_iter().collect(),
                 Err(e) => {
-                    eprintln!("EasyUE: dele for {} kunne ikke læses: {e}", root.display());
+                    eprintln!("EasyUE: parts for {} could not be read: {e}", root.display());
                     vec![]
                 }
             },
         };
-        EngineExtra { parts: tags.iter().map(|t| easyue_core::manifest_tags::part_label(t)).collect(), by_easyue }
+        EngineExtra { parts: tags.iter().map(|t| easyue_core::manifest_tags::part_label(t, texts::danish())).collect(), by_easyue }
     })
     .await
     .unwrap_or(EngineExtra { parts: vec![], by_easyue: false })
@@ -533,7 +533,7 @@ pub(crate) fn recover_engines_at(epic: &EpicPaths, roots: &[PathBuf], epic_runni
             continue;
         }
         if epic_running {
-            eprintln!("EasyUE: motor-genopretning venter på at Epic Launcher lukkes ({})", root.display());
+            eprintln!("EasyUE: engine recovery waits for Epic Launcher to close ({})", root.display());
             continue;
         }
         if let Some(act) = engine_swap::recover_engine(epic, root) {
@@ -574,10 +574,10 @@ fn newest_engine_parts() -> BTreeSet<String> {
 pub async fn list_installable_engines(app: AppHandle) -> Result<Vec<easyue_core::model::NewEngine>, String> {
     let auth = app.state::<AuthState>();
     let mut guard = auth.session.lock().await;
-    let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN.to_string())?;
-    easyue_epic::refresh(session).await.map_err(|_| texts::EPIC_DOWN.to_string())?;
+    let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN().to_string())?;
+    easyue_epic::refresh(session).await.map_err(|_| texts::EPIC_DOWN().to_string())?;
     let _ = token_store::save(&session.saved_json());
-    let remote = easyue_epic::engines::fetch_remote_builds(session).await.map_err(|_| texts::EPIC_DOWN.to_string())?;
+    let remote = easyue_epic::engines::fetch_remote_builds(session).await.map_err(|_| texts::EPIC_DOWN().to_string())?;
     let installed = read_launcher_installed(&EpicPaths::system().launcher_installed);
     Ok(easyue_core::engine_updates::installable_engines(&installed, &remote))
 }
@@ -645,14 +645,14 @@ fn installed_choices(entries: &[FileEntry], chosen: &BTreeSet<String>) -> (Vec<P
 
 /// Parts are downloaded with Epic's newest manifest, so the engine must be on that build.
 fn check_same_build(installed: &str, remote: &str) -> Result<(), &'static str> {
-    if installed == remote { Ok(()) } else { Err(texts::ENGINE_UPDATE_FIRST) }
+    if installed == remote { Ok(()) } else { Err(texts::ENGINE_UPDATE_FIRST()) }
 }
 
 /// "Ret dele" (F6): the parts of an installed engine, with the current ones ticked.
 #[tauri::command]
 pub async fn installed_parts(app: AppHandle, engine_path: String) -> Result<PartsView, String> {
     let engine = epic_engine(&engine_path)?;
-    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE.to_string())?;
+    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE().to_string())?;
     let root = engine.path.clone();
     let r2 = root.clone();
     let (_, version, entries, chosen) = tauri::async_runtime::spawn_blocking(move || local_state(&r2)).await.map_err(|e| e.to_string())??;
@@ -680,8 +680,8 @@ pub async fn installed_parts(app: AppHandle, engine_path: String) -> Result<Part
 #[tauri::command]
 pub async fn change_engine_parts(app: AppHandle, engine_path: String, tags: Vec<String>) -> Result<(), String> {
     let engine = epic_engine(&engine_path)?;
-    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE.to_string())?;
-    let title = format!("Retter dele i {}", engine_label(&app_name));
+    let app_name = app_name_of(&engine.path).ok_or_else(|| texts::INSTALL_NOT_EPIC_ENGINE().to_string())?;
+    let title = texts::job_changing_parts(&engine_label(&app_name));
     let app2 = app.clone();
     with_job(&app, title.clone(), async move |cancel| {
         check_editor_closed(&engine)?;
@@ -697,14 +697,14 @@ pub async fn change_engine_parts(app: AppHandle, engine_path: String, tags: Vec<
         let new2 = new.clone();
         let (guid, version, diff, old) = tauri::async_runtime::spawn_blocking(move || {
             let (guid, version, _, old) = local_state(&r2)?;
-            let d = engine_diff::parts_change(&entries, &old, &new2, |n| r2.join(n).exists()).map_err(|_| texts::INSTALL_BAD_PATH.to_string())?;
+            let d = engine_diff::parts_change(&entries, &old, &new2, |n| r2.join(n).exists()).map_err(|_| texts::INSTALL_BAD_PATH().to_string())?;
             Ok::<_, String>((guid, version, d, old))
         })
         .await
         .map_err(|e| e.to_string())??;
         check_same_build(&version, &m.build_version)?;
         if old == new {
-            return Err(texts::ENGINE_PARTS_SAME.into());
+            return Err(texts::ENGINE_PARTS_SAME().into());
         }
         check_space(&root, space_need(diff.download_bytes, 0))?;
         let io = |e: std::io::Error| crate::installer::map_io(&e, &root, false);
@@ -754,18 +754,18 @@ fn project_dirs() -> Vec<PathBuf> {
 pub(crate) fn folder_error_text(e: easyue_core::install_folder::FolderError) -> &'static str {
     use easyue_core::install_folder::FolderError::*;
     match e {
-        NotEmpty => texts::FOLDER_NOT_EMPTY,
-        Forbidden => texts::FOLDER_FORBIDDEN,
-        InsideEngine => texts::FOLDER_IN_ENGINE,
-        InsideProject => texts::FOLDER_IN_PROJECT,
-        DriveRoot => texts::FOLDER_DRIVE_ROOT,
+        NotEmpty => texts::FOLDER_NOT_EMPTY(),
+        Forbidden => texts::FOLDER_FORBIDDEN(),
+        InsideEngine => texts::FOLDER_IN_ENGINE(),
+        InsideProject => texts::FOLDER_IN_PROJECT(),
+        DriveRoot => texts::FOLDER_DRIVE_ROOT(),
     }
 }
 
 #[tauri::command]
 pub async fn install_engine(app: AppHandle, app_name: String, folder: String, tags: Vec<String>) -> Result<(), String> {
     let root = PathBuf::from(folder.trim());
-    let title = format!("Installerer {}", engine_label(&app_name));
+    let title = texts::job_installing(&engine_label(&app_name));
     let app2 = app.clone();
     with_job(&app, title.clone(), async move |cancel| {
         check_epic_closed()?;
@@ -777,7 +777,7 @@ pub async fn install_engine(app: AppHandle, app_name: String, folder: String, ta
             None => Arc::new(remote_manifest(&app2, &app_name, &root).await?),
         };
         let chosen: BTreeSet<String> = tags.into_iter().collect();
-        let d = engine_diff::diff(&[], &m.entries, &chosen, |_| false).map_err(|_| texts::INSTALL_BAD_PATH.to_string())?;
+        let d = engine_diff::diff(&[], &m.entries, &chosen, |_| false).map_err(|_| texts::INSTALL_BAD_PATH().to_string())?;
         check_space(&root, space_need(d.download_bytes, 0))?;
         // Registered before the download, so a crash leaves a findable half install.
         registry_update(|r| r.set(&root, chosen.iter().cloned().collect(), "installing"));
@@ -814,7 +814,7 @@ pub async fn install_engine(app: AppHandle, app_name: String, folder: String, ta
 pub fn run_prereqs(engine_path: String) -> Result<(), String> {
     let exe = Path::new(&engine_path).join(r"Engine\Extras\Redist\en-us\vc_redist.x64.exe");
     if !exe.is_file() {
-        return Err(texts::PREREQ_MISSING.into());
+        return Err(texts::PREREQ_MISSING().into());
     }
     #[cfg(windows)]
     {
@@ -889,11 +889,11 @@ pub async fn delete_engine(app: AppHandle, engine_path: String) -> Result<(), St
         .or_else(|| root.file_name().map(|f| f.to_string_lossy().to_string()))
         .map(|a| engine_label(&a))
         .unwrap_or_default();
-    let title = format!("Sletter {label}");
+    let title = texts::job_deleting(&label);
     let app2 = app.clone();
     with_job(&app, title.clone(), async move |_cancel| {
         let state = EngineRegistry::load(&registry_path()).get(&root).map(|e| e.state.clone());
-        easyue_core::install_folder::delete_target_ok(&root, &dat, state.as_deref()).map_err(|_| texts::DELETE_NOT_ALLOWED.to_string())?;
+        easyue_core::install_folder::delete_target_ok(&root, &dat, state.as_deref()).map_err(|_| texts::DELETE_NOT_ALLOWED().to_string())?;
         if let Ok(engine) = epic_engine(&engine_path) {
             check_editor_closed(&engine)?;
         }
@@ -923,7 +923,7 @@ pub async fn delete_engine(app: AppHandle, engine_path: String) -> Result<(), St
         .await
         .map_err(|e| texts::install_failed(&e.to_string()))?;
         if deleted.is_err() || root.exists() {
-            return Err(texts::DELETE_FAILED.into());
+            return Err(texts::DELETE_FAILED().into());
         }
         // The folder is gone: now Epic's records and EasyUE's own lists.
         check_epic_closed()?;
@@ -957,8 +957,8 @@ mod tests {
 
     #[test]
     fn disk_full_text() {
-        assert_eq!(map_engine_err(&DownloadError::DiskFull, Path::new(r"F:\UE_5.8")), texts::DISK_FULL);
-        assert_eq!(map_engine_err(&DownloadError::Network("x".into()), Path::new(r"F:\UE_5.8")), texts::EPIC_DOWN);
+        assert_eq!(map_engine_err(&DownloadError::DiskFull, Path::new(r"F:\UE_5.8")), texts::DISK_FULL());
+        assert_eq!(map_engine_err(&DownloadError::Network("x".into()), Path::new(r"F:\UE_5.8")), texts::EPIC_DOWN());
     }
 
     #[test]
@@ -1051,7 +1051,7 @@ mod tests {
 
     #[test]
     fn parts_change_needs_current_build() {
-        assert_eq!(check_same_build("5.8.4-1", "5.8.5-2"), Err(texts::ENGINE_UPDATE_FIRST));
+        assert_eq!(check_same_build("5.8.4-1", "5.8.5-2"), Err(texts::ENGINE_UPDATE_FIRST()));
         assert_eq!(check_same_build("5.8.5-2", "5.8.5-2"), Ok(()));
     }
 }

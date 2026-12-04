@@ -31,7 +31,7 @@ pub fn write_epic_json(path: &Path, v: &Value) -> io::Result<()> {
 }
 
 pub fn read_json_value(path: &Path) -> io::Result<Value> {
-    let text = crate::json::read_text(path).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "kunne ikke læse filen"))?;
+    let text = crate::json::read_text(path).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "could not read the file"))?;
     serde_json::from_str(&text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 

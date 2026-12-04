@@ -22,10 +22,10 @@ pub(crate) fn map_err(e: EpicAPIError) -> EpicError {
     match e {
         EpicAPIError::InvalidCredentials => EpicError::LoginFailed,
         EpicAPIError::APIError(code) if REJECTED_CODES.iter().any(|c| code.contains(c)) => EpicError::LoginFailed,
-        EpicAPIError::APIError(_) => EpicError::Network("Epic svarer ikke lige nu".into()),
+        EpicAPIError::APIError(_) => EpicError::Network("Epic is not responding right now".into()),
         EpicAPIError::HttpError { status, .. } if status.as_u16() == 400 || status.as_u16() == 401 => EpicError::LoginFailed,
         EpicAPIError::NetworkError(_) => EpicError::Network("ingen forbindelse til Epic".into()),
-        EpicAPIError::HttpError { status, .. } => EpicError::Network(format!("Epic svarede {status}")),
+        EpicAPIError::HttpError { status, .. } => EpicError::Network(format!("Epic answered {status}")),
         _ => EpicError::Network("uventet svar fra Epic".into()),
     }
 }

@@ -120,21 +120,21 @@ pub fn chosen_tags(files: &HashMap<String, Vec<String>>, exists: impl Fn(&str) -
     count.into_iter().filter(|(_, (n, p))| *n > 0 && p * 2 >= *n).map(|(t, _)| t.to_string()).collect()
 }
 
-/// Danish name for an install tag (spec 5.3); unknown tags keep their raw name.
-pub fn part_label(tag: &str) -> String {
-    match tag {
-        "templates" => "Skabeloner og startindhold",
-        "engine_source" => "Motorens kildekode",
-        "editor_symbols" => "Debug-symboler (stor)",
-        "starter_content" => "Startindhold",
-        "metahuman_content" => "MetaHuman",
-        "platform_Android" => "Android",
-        "platform_IOS" => "iOS",
-        "platform_Linux" => "Linux",
-        "platform_TVOS" => "tvOS",
-        "platform_VOS" => "visionOS",
-        "platform_WinARM64" => "Windows ARM64",
-        other => other,
-    }
-    .to_string()
+/// Display name for an install tag in English or Danish; unknown tags keep their raw name.
+pub fn part_label(tag: &str, danish: bool) -> String {
+    let (en, da) = match tag {
+        "templates" => ("Templates and starter content", "Skabeloner og startindhold"),
+        "engine_source" => ("Engine source code", "Motorens kildekode"),
+        "editor_symbols" => ("Debugging symbols (large)", "Debug-symboler (stor)"),
+        "starter_content" => ("Starter content", "Startindhold"),
+        "metahuman_content" => ("MetaHuman", "MetaHuman"),
+        "platform_Android" => ("Android", "Android"),
+        "platform_IOS" => ("iOS", "iOS"),
+        "platform_Linux" => ("Linux", "Linux"),
+        "platform_TVOS" => ("tvOS", "tvOS"),
+        "platform_VOS" => ("visionOS", "visionOS"),
+        "platform_WinARM64" => ("Windows ARM64", "Windows ARM64"),
+        other => (other, other),
+    };
+    if danish { da } else { en }.to_string()
 }

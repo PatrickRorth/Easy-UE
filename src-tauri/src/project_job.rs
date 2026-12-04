@@ -79,7 +79,7 @@ fn staging_root() -> PathBuf {
 pub fn recover() {
     let n = recover_adds(&default_adds_path());
     if n > 0 {
-        eprintln!("EasyUE: {n} afbrudt(e) projekt-tilføjelse(r) ryddet op");
+        eprintln!("EasyUE: cleaned up {n} interrupted project add(s)");
     }
     let _ = std::fs::remove_dir_all(staging_root());
 }
@@ -96,7 +96,7 @@ fn project_engine(uproject: &Path) -> (Option<PathBuf>, Option<String>) {
 #[tauri::command]
 pub async fn list_add_targets(app: AppHandle, asset_id: String) -> Result<Vec<AddTarget>, String> {
     let lib = checker::last_library(&app).await;
-    let asset = lib.into_iter().find(|a| a.asset_id.eq_ignore_ascii_case(&asset_id)).ok_or_else(|| texts::PROJECT_ADD_NOT_OWNED.to_string())?;
+    let asset = lib.into_iter().find(|a| a.asset_id.eq_ignore_ascii_case(&asset_id)).ok_or_else(|| texts::PROJECT_ADD_NOT_OWNED().to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         let settings = Settings::load(&default_path());
         let adds = ProjectAdds::load(&default_adds_path());
@@ -132,7 +132,7 @@ pub async fn list_add_targets(app: AppHandle, asset_id: String) -> Result<Vec<Ad
 pub async fn add_to_project(app: AppHandle, asset_id: String, uproject_path: String) -> Result<(), String> {
     let st = app.state::<InstallState>();
     if st.busy.swap(true, Ordering::SeqCst) {
-        return Err(texts::INSTALL_BUSY.into());
+        return Err(texts::INSTALL_BUSY().into());
     }
     let _guard = BusyGuard(&st);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -162,16 +162,16 @@ fn running(project_dir: &Path, asset_id: &str, title: &str, done: u64, total: u6
 
 /// Returns the added build version.
 async fn job(app: &AppHandle, asset_id: &str, uproject: &Path, staging: &Path, cancel: Arc<AtomicBool>, title_out: &mut String) -> Result<String, String> {
-    let project_dir = uproject.parent().map(Path::to_path_buf).ok_or_else(|| texts::PROJECT_ADD_NO_PROJECT.to_string())?;
+    let project_dir = uproject.parent().map(Path::to_path_buf).ok_or_else(|| texts::PROJECT_ADD_NO_PROJECT().to_string())?;
     let name = uproject.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     if is_protected(uproject) {
-        return Err(texts::PROJECT_ADD_PROTECTED.into());
+        return Err(texts::PROJECT_ADD_PROTECTED().into());
     }
     if !uproject.is_file() {
-        return Err(texts::PROJECT_ADD_NO_PROJECT.into());
+        return Err(texts::PROJECT_ADD_NO_PROJECT().into());
     }
     if ProjectAdds::load(&default_adds_path()).has(&project_dir, asset_id) {
-        return Err(texts::PROJECT_ADD_ALREADY.into());
+        return Err(texts::PROJECT_ADD_ALREADY().into());
     }
     let (engine, mm) = project_engine(uproject);
     let check_editor = || {
@@ -184,25 +184,25 @@ async fn job(app: &AppHandle, asset_id: &str, uproject: &Path, staging: &Path, c
     check_editor()?;
 
     let lib = checker::last_library(app).await;
-    let asset = lib.into_iter().find(|a| a.asset_id.eq_ignore_ascii_case(asset_id)).ok_or_else(|| texts::PROJECT_ADD_NOT_OWNED.to_string())?;
+    let asset = lib.into_iter().find(|a| a.asset_id.eq_ignore_ascii_case(asset_id)).ok_or_else(|| texts::PROJECT_ADD_NOT_OWNED().to_string())?;
     *title_out = asset.title.clone();
     let title = asset.title.clone();
-    let version = pick_version(&asset.versions, mm.as_deref()).ok_or_else(|| texts::PROJECT_ADD_NO_VERSION.to_string())?.clone();
+    let version = pick_version(&asset.versions, mm.as_deref()).ok_or_else(|| texts::PROJECT_ADD_NO_VERSION().to_string())?.clone();
     set_job(app, running(&project_dir, asset_id, &title, 0, 0, "download"));
 
     let prepared = {
         let auth = app.state::<AuthState>();
         let mut guard = auth.session.lock().await;
-        let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN.to_string())?;
+        let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN().to_string())?;
         easyue_epic::refresh(session).await.map_err(|e| map_download(&DownloadError::Epic(e), &project_dir))?;
         let _ = token_store::save(&session.saved_json());
         download::prepare(session, &version.artifact_id, &asset.namespace, &asset.asset_id).await.map_err(|e| match e {
-            DownloadError::BadPath(_) => texts::PROJECT_ADD_NOT_PACK.to_string(),
+            DownloadError::BadPath(_) => texts::PROJECT_ADD_NOT_PACK().to_string(),
             e => map_download(&e, &project_dir),
         })?
     };
     if prepared.kind != PackageKind::AssetPack {
-        return Err(texts::PROJECT_ADD_NOT_PACK.into());
+        return Err(texts::PROJECT_ADD_NOT_PACK().into());
     }
     let need = (prepared.total_bytes as u64).saturating_mul(11) / 10;
     let root = staging_root();
@@ -249,9 +249,9 @@ async fn job(app: &AppHandle, asset_id: &str, uproject: &Path, staging: &Path, c
     .await
     .map_err(|e| texts::install_failed(&e.to_string()))?
     .map_err(|e| match e {
-        AddError::Conflict(_) => texts::PROJECT_ADD_CONFLICT.to_string(),
-        AddError::AlreadyAdded => texts::PROJECT_ADD_ALREADY.to_string(),
-        AddError::Protected => texts::PROJECT_ADD_PROTECTED.to_string(),
+        AddError::Conflict(_) => texts::PROJECT_ADD_CONFLICT().to_string(),
+        AddError::AlreadyAdded => texts::PROJECT_ADD_ALREADY().to_string(),
+        AddError::Protected => texts::PROJECT_ADD_PROTECTED().to_string(),
         AddError::Io(e) => texts::install_failed(&e.to_string()),
     })?;
     Ok(prepared.build_version)
@@ -263,7 +263,7 @@ async fn job(app: &AppHandle, asset_id: &str, uproject: &Path, staging: &Path, c
 fn default_project_name(title: &str) -> String {
     let kept: String = title.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { ' ' }).collect();
     let name = kept.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() { "Projekt".into() } else { name.chars().take(60).collect::<String>().trim().to_string() }
+    if name.is_empty() { "Project".into() } else { name.chars().take(60).collect::<String>().trim().to_string() }
 }
 
 /// The `.uproject` text with `EngineAssociation` set to `mm`; field order kept.
@@ -293,7 +293,7 @@ pub struct CreateTargets {
 #[tauri::command]
 pub async fn create_project_targets(app: AppHandle, asset_id: String) -> Result<CreateTargets, String> {
     let lib = checker::last_library(&app).await;
-    let asset = lib.into_iter().find(|a| a.asset_id.eq_ignore_ascii_case(&asset_id)).ok_or_else(|| texts::PROJECT_ADD_NOT_OWNED.to_string())?;
+    let asset = lib.into_iter().find(|a| a.asset_id.eq_ignore_ascii_case(&asset_id)).ok_or_else(|| texts::PROJECT_ADD_NOT_OWNED().to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
         let settings = Settings::load(&default_path());
         let mut mms: Vec<String> = engines_now().into_iter().filter(|e| e.editor_exe.is_some()).map(|e| major_minor(&e.version)).collect();
@@ -320,7 +320,7 @@ pub async fn create_project_targets(app: AppHandle, asset_id: String) -> Result<
 pub async fn create_project(app: AppHandle, asset_id: String, parent: String, name: String, engine_version: String) -> Result<(), String> {
     let st = app.state::<InstallState>();
     if st.busy.swap(true, Ordering::SeqCst) {
-        return Err(texts::INSTALL_BUSY.into());
+        return Err(texts::INSTALL_BUSY().into());
     }
     let _guard = BusyGuard(&st);
     let cancel = Arc::new(AtomicBool::new(false));
@@ -339,33 +339,33 @@ pub async fn create_project(app: AppHandle, asset_id: String, parent: String, na
 #[allow(clippy::too_many_arguments)]
 async fn create_job(app: &AppHandle, asset_id: &str, parent: &Path, name: &str, mm: &str, staging: &Path, cancel: Arc<AtomicBool>, title_out: &mut String) -> Result<String, String> {
     if !parent.is_dir() {
-        return Err(texts::PROJECT_CREATE_NO_PARENT.into());
+        return Err(texts::PROJECT_CREATE_NO_PARENT().into());
     }
     let target = easyue_core::project_add::project_target(parent, name).map_err(|e| match e {
-        "exists" => texts::PROJECT_CREATE_EXISTS.to_string(),
-        "protected" => texts::PROJECT_ADD_PROTECTED.to_string(),
-        _ => texts::PROJECT_CREATE_BAD_NAME.to_string(),
+        "exists" => texts::PROJECT_CREATE_EXISTS().to_string(),
+        "protected" => texts::PROJECT_ADD_PROTECTED().to_string(),
+        _ => texts::PROJECT_CREATE_BAD_NAME().to_string(),
     })?;
     let lib = checker::last_library(app).await;
-    let asset = lib.into_iter().find(|a| a.asset_id.eq_ignore_ascii_case(asset_id)).ok_or_else(|| texts::PROJECT_ADD_NOT_OWNED.to_string())?;
+    let asset = lib.into_iter().find(|a| a.asset_id.eq_ignore_ascii_case(asset_id)).ok_or_else(|| texts::PROJECT_ADD_NOT_OWNED().to_string())?;
     *title_out = asset.title.clone();
     let title = asset.title.clone();
-    let version = pick_version(&asset.versions, Some(mm)).ok_or_else(|| texts::PROJECT_ADD_NO_VERSION.to_string())?.clone();
+    let version = pick_version(&asset.versions, Some(mm)).ok_or_else(|| texts::PROJECT_ADD_NO_VERSION().to_string())?.clone();
     set_job(app, running(&target, asset_id, &title, 0, 0, "download"));
 
     let prepared = {
         let auth = app.state::<AuthState>();
         let mut guard = auth.session.lock().await;
-        let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN.to_string())?;
+        let session = guard.as_mut().ok_or_else(|| texts::INSTALL_NOT_LOGGED_IN().to_string())?;
         easyue_epic::refresh(session).await.map_err(|e| map_download(&DownloadError::Epic(e), parent))?;
         let _ = token_store::save(&session.saved_json());
         download::prepare(session, &version.artifact_id, &asset.namespace, &asset.asset_id).await.map_err(|e| match e {
-            DownloadError::BadPath(_) => texts::PROJECT_CREATE_NOT_PROJECT.to_string(),
+            DownloadError::BadPath(_) => texts::PROJECT_CREATE_NOT_PROJECT().to_string(),
             e => map_download(&e, parent),
         })?
     };
     if prepared.kind != PackageKind::Project {
-        return Err(texts::PROJECT_CREATE_NOT_PROJECT.into());
+        return Err(texts::PROJECT_CREATE_NOT_PROJECT().into());
     }
     let need = (prepared.total_bytes as u64).saturating_mul(11) / 10;
     let root = staging_root();
@@ -465,7 +465,7 @@ mod tests {
     fn default_name_is_a_clean_folder_name() {
         assert_eq!(default_project_name("[FREE] Planet: Project / UE5?"), "FREE Planet Project UE5");
         assert_eq!(default_project_name("Action RPG"), "Action RPG");
-        assert_eq!(default_project_name("???"), "Projekt");
+        assert_eq!(default_project_name("???"), "Project");
     }
 
     #[test]

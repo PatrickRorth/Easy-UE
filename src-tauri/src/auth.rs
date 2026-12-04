@@ -89,7 +89,7 @@ pub async fn start_login(app: AppHandle) -> Result<(), String> {
         .inner_size(520.0, 720.0)
         .initialization_script(CAPTURE_SCRIPT)
         .build()
-        .map_err(|e| format!("Kunne ikke åbne login-vinduet: {e}"))?;
+        .map_err(|e| crate::texts::login_window_failed(&e.to_string()))?;
     Ok(())
 }
 

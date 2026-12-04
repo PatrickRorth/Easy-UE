@@ -98,7 +98,7 @@ impl SeenState {
 }
 
 fn save_seen(s: &Seen) -> Result<(), String> {
-    s.save(&seen::default_path()).map_err(|_| texts::SEEN_SAVE_FAILED.to_string())
+    s.save(&seen::default_path()).map_err(|_| texts::SEEN_SAVE_FAILED().to_string())
 }
 
 pub async fn view(app: &AppHandle) -> CheckStateView {
@@ -143,7 +143,7 @@ pub async fn login_nag(app: &AppHandle) {
     let seen = app.state::<SeenState>();
     let mut seen = seen.0.lock().await;
     if !seen.login_nag_sent {
-        notify(app, texts::LOGIN_NAG_TITLE, texts::LOGIN_NAG_BODY);
+        notify(app, texts::LOGIN_NAG_TITLE(), texts::LOGIN_NAG_BODY());
         seen.login_nag_sent = true;
         let _ = save_seen(&seen);
     }
@@ -297,7 +297,7 @@ async fn tick(app: &AppHandle) {
 #[tauri::command]
 pub async fn check_now(app: AppHandle) -> Result<(), String> {
     if app.state::<AuthState>().session.lock().await.is_none() {
-        return Err(texts::NOT_LOGGED_IN.into());
+        return Err(texts::NOT_LOGGED_IN().into());
     }
     tauri::async_runtime::spawn(async move { run_check(&app).await });
     Ok(())

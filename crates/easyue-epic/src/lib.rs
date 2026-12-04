@@ -20,9 +20,9 @@ use easyue_core::paths::EpicPaths;
 pub enum EpicError {
     #[error("Login mislykkedes. Log ind igen.")]
     LoginFailed,
-    #[error("Kunne ikke hente Fab-biblioteket: {0}")]
+    #[error("Could not load the Fab library: {0}")]
     LibraryUnavailable(String),
-    #[error("Netværksfejl: {0}")]
+    #[error("Network error: {0}")]
     Network(String),
 }
 
@@ -31,14 +31,14 @@ pub enum EpicError {
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub async fn with_timeout<T>(f: impl Future<Output = Result<T, EpicError>>) -> Result<T, EpicError> {
-    tokio::time::timeout(CALL_TIMEOUT, f).await.unwrap_or_else(|_| Err(EpicError::Network("Epic svarede ikke i tide".into())))
+    tokio::time::timeout(CALL_TIMEOUT, f).await.unwrap_or_else(|_| Err(EpicError::Network("Epic did not respond in time".into())))
 }
 
 /// Installed items, or an error when LauncherInstalled.dat cannot be read:
 /// an unreadable file must never look like "everything up to date".
 pub fn read_installed(paths: &EpicPaths) -> Result<Vec<LauncherEntry>, EpicError> {
     try_read_launcher_installed(&paths.launcher_installed)
-        .ok_or_else(|| EpicError::LibraryUnavailable("kunne ikke læse LauncherInstalled.dat".into()))
+        .ok_or_else(|| EpicError::LibraryUnavailable("could not read LauncherInstalled.dat".into()))
 }
 
 /// Refreshes the access token when it is close to expiry. This may rotate

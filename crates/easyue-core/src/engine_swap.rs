@@ -347,7 +347,7 @@ pub fn recover_engine(epic: &EpicPaths, engine: &Path) -> Option<&'static str> {
         match commit(epic, &plan) {
             Ok(()) => Some("committed"),
             Err(e) => {
-                eprintln!("EasyUE: motor-commit kunne ikke færdiggøres: {e}");
+                eprintln!("EasyUE: engine commit could not be finished: {e}");
                 None
             }
         }
@@ -355,7 +355,7 @@ pub fn recover_engine(epic: &EpicPaths, engine: &Path) -> Option<&'static str> {
         match rollback(&crate::swap::RealFs, epic, &plan) {
             Ok(()) => Some("rolled_back"),
             Err(e) => {
-                eprintln!("EasyUE: motor-tilbagerulning ikke færdig (prøver igen): {e}");
+                eprintln!("EasyUE: engine rollback not finished (retrying): {e}");
                 Some("rollback_incomplete")
             }
         }

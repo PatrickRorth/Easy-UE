@@ -8,7 +8,7 @@ use egs_api::api::error::EpicAPIError;
 /// Spec 6.8.3: no error from this call ever logs out (try_login just
 /// succeeded, so a 401 here is Epic's problem, not a rejected login).
 pub fn map_assets_err(_e: EpicAPIError) -> EpicError {
-    EpicError::Network("Epic-motorlisten svarede ikke".into())
+    EpicError::Network("Epic's engine list did not respond".into())
 }
 
 pub async fn fetch_remote_builds(session: &mut Session) -> Result<Vec<RemoteBuild>, EpicError> {

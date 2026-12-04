@@ -1,8 +1,8 @@
 <script lang="ts">
   import { addProjectFolder, getSettings, pickFolder, removeProjectFolder, type Settings } from "../lib/api";
-  import { t } from "../lib/strings";
+  import { lang, languages, t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
-  import { getAutostart, logout, setAutostart, startLogin } from "../lib/api";
+  import { getAutostart, logout, setAutostart, setLanguage, startLogin } from "../lib/api";
   import { epic, jobs, reloadEngineJobs } from "../lib/updates.svelte";
 
   async function act(f: () => Promise<void>) {
@@ -36,6 +36,16 @@
     } catch (err) {
       showToast(t.error(err));
       autostart = !want;
+    }
+  }
+
+  async function changeLanguage(e: Event) {
+    const want = (e.currentTarget as HTMLSelectElement).value;
+    try {
+      await setLanguage(want);
+      location.reload();
+    } catch (err) {
+      showToast(t.error(err));
     }
   }
 
@@ -73,6 +83,14 @@
     <p class="muted help">{t.settings.autostartHelp}</p>
   {/if}
 
+  <h2>{t.settings.language}</h2>
+  <select class="input lang" value={lang} onchange={changeLanguage}>
+    {#each languages as l (l.code)}
+      <option value={l.code}>{l.name}</option>
+    {/each}
+  </select>
+  <p class="muted help">{t.settings.languageHelp}</p>
+
   <h2>{t.settings.folders}</h2>
   <p class="muted help">{t.settings.foldersHelp}</p>
 
@@ -99,6 +117,8 @@
   .help { margin: 0 0 14px; max-width: 560px; }
   .check { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; cursor: pointer; }
   .check + .help { margin-bottom: 26px; }
+  .lang { width: auto; margin: 4px 0 6px; }
+  .lang + .help { margin-bottom: 26px; }
   ul { list-style: none; margin: 0 0 14px; padding: 0; max-width: 640px; }
   li {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;

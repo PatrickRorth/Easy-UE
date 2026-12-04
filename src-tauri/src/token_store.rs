@@ -31,12 +31,12 @@ impl Store {
         let old = self.count().unwrap_or(0);
         let chars: Vec<char> = json.chars().collect();
         let chunks: Vec<String> = chars.chunks(CHUNK_CHARS).map(|c| c.iter().collect()).collect();
-        let err = |_| "Kunne ikke gemme login i Windows Legitimationsoplysninger".to_string();
+        let err = |_| crate::texts::TOKEN_SAVE_FAILED().to_string();
         for (i, chunk) in chunks.iter().enumerate() {
-            let e = self.entry(&format!("{USER}.{i}")).ok_or("keyring utilgængelig")?;
+            let e = self.entry(&format!("{USER}.{i}")).ok_or("keyring unavailable")?;
             e.set_password(chunk).map_err(err)?;
         }
-        let e = self.entry(USER).ok_or("keyring utilgængelig")?;
+        let e = self.entry(USER).ok_or("keyring unavailable")?;
         e.set_password(&chunks.len().to_string()).map_err(err)?;
         for i in chunks.len()..old {
             if let Some(e) = self.entry(&format!("{USER}.{i}")) {

@@ -4,6 +4,7 @@ use easyue_core::paths::EpicPaths;
 use easyue_core::plugins::{load_item_index, scan_engine_plugins};
 use easyue_core::projects::{editor_for_engine, launch_editor, launch_project as core_launch, list_projects as core_list, read_engine_association, resolve_engine};
 use easyue_core::settings::{default_path, Settings};
+use crate::texts;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -71,8 +72,8 @@ pub async fn launch_project(uproject_path: String) -> Result<(), String> {
         let engines = engines_now();
         let exe = resolve_engine(&read_engine_association(&path), &engines)
             .and_then(|e| e.editor_exe.clone())
-            .ok_or_else(|| "Motor ikke installeret".to_string())?;
-        core_launch(&exe, &path).map_err(|e| format!("Kunne ikke starte Unreal: {e}"))
+            .ok_or_else(|| texts::ENGINE_NOT_INSTALLED().to_string())?;
+        core_launch(&exe, &path).map_err(|e| texts::launch_failed(&e.to_string()))
     })
     .await?
 }
@@ -81,8 +82,8 @@ pub async fn launch_project(uproject_path: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn launch_engine(engine_path: String) -> Result<(), String> {
     blocking(move || {
-        let exe = editor_for_engine(&engines_now(), Path::new(&engine_path)).ok_or_else(|| "Motor ikke installeret".to_string())?;
-        launch_editor(&exe).map_err(|e| format!("Kunne ikke starte Unreal: {e}"))
+        let exe = editor_for_engine(&engines_now(), Path::new(&engine_path)).ok_or_else(|| texts::ENGINE_NOT_INSTALLED().to_string())?;
+        launch_editor(&exe).map_err(|e| texts::launch_failed(&e.to_string()))
     })
     .await?
 }
@@ -96,7 +97,7 @@ fn update_settings(f: impl FnOnce(&mut Settings)) -> Result<Settings, String> {
     let path = default_path();
     let mut s = Settings::load(&path);
     f(&mut s);
-    s.save(&path).map_err(|e| format!("Kunne ikke gemme indstillinger: {e}"))?;
+    s.save(&path).map_err(|e| texts::settings_save_failed(&e.to_string()))?;
     Ok(s)
 }
 
@@ -123,12 +124,21 @@ pub fn get_autostart(app: tauri::AppHandle) -> bool {
     app.autolaunch().is_enabled().unwrap_or(false)
 }
 
+/// UI and message language ("en" or "da"); the UI reloads itself after this.
+#[tauri::command]
+pub fn set_language(language: String) -> Result<Settings, String> {
+    let lang = if language == "da" { "da" } else { "en" };
+    let s = update_settings(|s| s.language = lang.into())?;
+    texts::set_danish(s.is_danish());
+    Ok(s)
+}
+
 #[tauri::command]
 pub fn set_autostart(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
     let al = app.autolaunch();
     let r = if enabled { al.enable() } else { al.disable() };
-    r.map_err(|e| format!("Kunne ikke ændre autostart: {e}"))?;
+    r.map_err(|e| texts::autostart_failed(&e.to_string()))?;
     update_settings(|s| s.autostart = Some(enabled))?;
     Ok(al.is_enabled().unwrap_or(enabled))
 }

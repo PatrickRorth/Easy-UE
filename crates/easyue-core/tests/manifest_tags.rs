@@ -119,12 +119,15 @@ fn chosen_tags_uses_50_percent_of_single_tag_files() {
 }
 
 #[test]
-fn part_labels_are_danish() {
-    assert_eq!(part_label("templates"), "Skabeloner og startindhold");
-    assert_eq!(part_label("editor_symbols"), "Debug-symboler (stor)");
-    assert_eq!(part_label("starter_content"), "Startindhold");
-    assert_eq!(part_label("platform_VOS"), "visionOS");
-    assert_eq!(part_label("weird_tag"), "weird_tag");
+fn part_labels_in_both_languages() {
+    assert_eq!(part_label("templates", true), "Skabeloner og startindhold");
+    assert_eq!(part_label("editor_symbols", true), "Debug-symboler (stor)");
+    assert_eq!(part_label("starter_content", true), "Startindhold");
+    assert_eq!(part_label("templates", false), "Templates and starter content");
+    assert_eq!(part_label("engine_source", false), "Engine source code");
+    assert_eq!(part_label("editor_symbols", false), "Debugging symbols (large)");
+    assert_eq!(part_label("platform_VOS", false), "visionOS");
+    assert_eq!(part_label("weird_tag", true), "weird_tag");
 }
 
 #[test]
