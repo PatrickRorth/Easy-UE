@@ -14,9 +14,58 @@ use std::path::{Path, PathBuf};
 
 /// G:\FAB and everything under it (finished projects, never touched).
 pub fn is_protected(path: &Path) -> bool {
-    let p = path.to_string_lossy().replace('/', "\\").to_lowercase();
-    let p = p.trim_end_matches('\\');
-    p == r"g:\fab" || p.starts_with(r"g:\fab\")
+    is_protected_under(path, Path::new(r"G:\FAB"))
+}
+
+/// Lowercase, `\` only, no trailing `\`, `\\?\` and `\\localhost\g$\` forms
+/// turned into plain drive paths.
+fn norm_text(p: &Path) -> String {
+    let mut s = p.to_string_lossy().replace('/', "\\").to_lowercase();
+    if let Some(r) = s.strip_prefix(r"\\?\unc\") {
+        s = format!(r"\\{r}");
+    } else if let Some(r) = s.strip_prefix(r"\\?\") {
+        s = r.to_string();
+    }
+    for host in [r"\\localhost\", r"\\127.0.0.1\"] {
+        if let Some(r) = s.strip_prefix(host) {
+            let b = r.as_bytes();
+            if b.len() >= 2 && b[1] == b'$' && b[0].is_ascii_alphabetic() {
+                s = format!("{}:{}", b[0] as char, &r[2..]);
+            }
+        }
+    }
+    s.trim_end_matches('\\').to_string()
+}
+
+fn text_under(p: &str, root: &str) -> bool {
+    p == root || p.starts_with(&format!("{root}\\"))
+}
+
+/// `path` is `root` or inside it, also through junctions, links and `subst`
+/// drives: the nearest existing folder is resolved. A folder that exists but
+/// cannot be resolved counts as protected.
+pub fn is_protected_under(path: &Path, root: &Path) -> bool {
+    let root_text = norm_text(root);
+    if text_under(&norm_text(path), &root_text) {
+        return true;
+    }
+    let real_root = std::fs::canonicalize(root).map(|r| norm_text(&r)).unwrap_or(root_text);
+    let mut existing = path;
+    let mut rest: Vec<&std::ffi::OsStr> = Vec::new();
+    while !existing.exists() {
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                rest.push(name);
+                existing = parent;
+            }
+            _ => return false,
+        }
+    }
+    let Ok(mut real) = std::fs::canonicalize(existing) else { return true };
+    for name in rest.into_iter().rev() {
+        real.push(name);
+    }
+    text_under(&norm_text(&real), &real_root)
 }
 
 /// "UE_5.10" -> (5, 10)
@@ -131,6 +180,8 @@ pub enum AddError {
     /// Files already in the project with other content.
     Conflict(Vec<PathBuf>),
     AlreadyAdded,
+    /// The project is under G:\FAB.
+    Protected,
     Io(io::Error),
 }
 
@@ -184,22 +235,51 @@ pub fn plan_add(staging: &Path, rels: &[PathBuf], project_dir: &Path) -> Result<
     }
 }
 
+const PART: &str = ".easyue-part";
+
+fn part_of(to: &Path) -> PathBuf {
+    let mut p = to.as_os_str().to_owned();
+    p.push(PART);
+    PathBuf::from(p)
+}
+
+/// Writes `<to>.easyue-part`, then links it in place without replacing (a
+/// hard link fails if `to` exists). A crash mid-file leaves only the part
+/// file, which recovery removes.
 fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
     if let Some(d) = to.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let mut src = std::fs::File::open(from)?;
-    let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
-    io::copy(&mut src, &mut dst).inspect_err(|_| {
-        drop(std::fs::remove_file(to));
-    })?;
-    dst.sync_all()
+    let part = part_of(to);
+    let write = || -> io::Result<()> {
+        let mut src = std::fs::File::open(from)?;
+        let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(&part)?;
+        io::copy(&mut src, &mut dst)?;
+        dst.sync_all()
+    };
+    if let Err(e) = write() {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    let linked = match std::fs::hard_link(&part, to) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
+        // No hard links (e.g. exFAT): rename, but only onto a free name.
+        Err(_) if !to.exists() => std::fs::rename(&part, to),
+        Err(e) => Err(e),
+    };
+    let _ = std::fs::remove_file(&part);
+    linked
 }
 
 /// Copies the plan's files. The record is saved as "adding" first (so a
 /// crash can be cleaned up), then "done". On failure the files copied so far
-/// are removed and the record is dropped: the project is as before.
+/// are removed and the record is dropped: the project is as before. If a
+/// removal fails, the record stays "adding" so the next start retries.
 pub fn commit_add(staging: &Path, project_dir: &Path, plan: &AddPlan, mut record: ProjectAddRecord, adds_path: &Path) -> Result<(), AddError> {
+    if is_protected(project_dir) || is_protected(&record.project) {
+        return Err(AddError::Protected);
+    }
     let mut adds = ProjectAdds::load(adds_path);
     if adds.has(&record.project, &record.asset_id) {
         return Err(AddError::AlreadyAdded);
@@ -212,11 +292,11 @@ pub fn commit_add(staging: &Path, project_dir: &Path, plan: &AddPlan, mut record
     for f in &plan.copy {
         let to = project_dir.join(&f.rel);
         if let Err(e) = copy_new(&staging.join(&f.rel), &to) {
-            for p in &done {
-                let _ = std::fs::remove_file(p);
+            let all_removed = done.iter().all(|p| std::fs::remove_file(p).is_ok() || !p.exists());
+            if all_removed {
+                adds.adds.pop();
+                let _ = adds.save(adds_path);
             }
-            adds.adds.pop();
-            let _ = adds.save(adds_path);
             return Err(AddError::Io(e));
         }
         done.push(to);
@@ -243,6 +323,7 @@ pub fn recover_adds(adds_path: &Path) -> usize {
             if sha1_file(&p).is_ok_and(|h| h == f.sha1) {
                 let _ = std::fs::remove_file(&p);
             }
+            let _ = std::fs::remove_file(part_of(&p));
         }
         false
     });

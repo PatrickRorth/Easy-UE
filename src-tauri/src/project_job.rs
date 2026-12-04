@@ -227,6 +227,7 @@ async fn job(app: &AppHandle, asset_id: &str, uproject: &Path, staging: &Path, c
     .map_err(|e| match e {
         AddError::Conflict(_) => texts::PROJECT_ADD_CONFLICT.to_string(),
         AddError::AlreadyAdded => texts::PROJECT_ADD_ALREADY.to_string(),
+        AddError::Protected => texts::PROJECT_ADD_PROTECTED.to_string(),
         AddError::Io(e) => texts::install_failed(&e.to_string()),
     })?;
     Ok(prepared.build_version)

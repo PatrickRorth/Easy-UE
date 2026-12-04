@@ -184,3 +184,84 @@ fn pack_version_label_for_project() {
     assert_eq!(pack_version_label(&v, Some("5.0")).as_deref(), Some("5.1"));
     assert_eq!(pack_version_label(&v, None).as_deref(), Some("5.4"));
 }
+
+#[test]
+fn protected_extended_and_unc_forms() {
+    assert!(is_protected(Path::new(r"\\?\G:\FAB\X\X.uproject")));
+    assert!(is_protected(Path::new(r"\\?\UNC\localhost\g$\FAB\X")));
+    assert!(is_protected(Path::new(r"\\localhost\g$\FAB\X\X.uproject")));
+    assert!(is_protected(Path::new(r"\\127.0.0.1\G$\fab")));
+}
+
+#[cfg(windows)]
+#[test]
+fn protected_through_junction() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("FAB");
+    std::fs::create_dir_all(root.join("Proj")).unwrap();
+    let link = d.path().join("Link");
+    let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&link).arg(&root).output().unwrap().status.success();
+    assert!(ok, "mklink /J failed");
+    assert!(is_protected_under(&link.join("Proj"), &root));
+    assert!(is_protected_under(&link.join("Proj").join("New.uproject"), &root));
+    assert!(!is_protected_under(d.path(), &root));
+}
+
+#[test]
+fn commit_refuses_already_added() {
+    let (s, p, d) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(s.path(), "Content/P/a.uasset", "a");
+    let adds = d.path().join("project-adds.json");
+    let mut r = record(p.path());
+    r.state = "done".into();
+    ProjectAdds { adds: vec![r] }.save(&adds).unwrap();
+    let plan = plan_add(s.path(), &rels(&["Content/P/a.uasset"]), p.path()).unwrap();
+    assert!(matches!(commit_add(s.path(), p.path(), &plan, record(p.path()), &adds), Err(AddError::AlreadyAdded)));
+    assert!(!p.path().join("Content/P/a.uasset").exists());
+}
+
+#[test]
+fn copy_failing_partway_rolls_back() {
+    let (s, p, d) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(s.path(), "Content/P/a.uasset", "a");
+    write(s.path(), "Content/P/b.uasset", "b");
+    let adds = d.path().join("project-adds.json");
+    let plan = plan_add(s.path(), &rels(&["Content/P/a.uasset", "Content/P/b.uasset"]), p.path()).unwrap();
+    std::fs::remove_file(s.path().join("Content/P/b.uasset")).unwrap();
+    assert!(commit_add(s.path(), p.path(), &plan, record(p.path()), &adds).is_err());
+    assert!(!p.path().join("Content/P/a.uasset").exists());
+    assert!(!p.path().join("Content/P/b.uasset").exists());
+    assert!(!p.path().join("Content/P/b.uasset.easyue-part").exists());
+    assert!(ProjectAdds::load(&adds).adds.is_empty());
+}
+
+#[test]
+fn recover_deletes_half_written_part_files() {
+    let (p, d) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let adds = d.path().join("project-adds.json");
+    let mut r = record(p.path());
+    r.state = "adding".into();
+    r.files = vec![AddFile { rel: PathBuf::from("Content/P/a.uasset"), sha1: "00".into() }];
+    ProjectAdds { adds: vec![r] }.save(&adds).unwrap();
+    write(p.path(), "Content/P/a.uasset.easyue-part", "half");
+    assert_eq!(recover_adds(&adds), 1);
+    assert!(!p.path().join("Content/P/a.uasset.easyue-part").exists());
+}
+
+#[test]
+fn commit_leaves_no_part_files() {
+    let (s, p, d) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(s.path(), "Content/P/a.uasset", "a");
+    let plan = plan_add(s.path(), &rels(&["Content/P/a.uasset"]), p.path()).unwrap();
+    commit_add(s.path(), p.path(), &plan, record(p.path()), &d.path().join("x.json")).unwrap();
+    assert!(!p.path().join("Content/P/a.uasset.easyue-part").exists());
+}
+
+#[test]
+fn commit_refuses_protected_project() {
+    let s = tempfile::tempdir().unwrap();
+    let plan = AddPlan { copy: vec![], skipped: 0 };
+    let d = tempfile::tempdir().unwrap();
+    let r = commit_add(s.path(), Path::new(r"G:\FAB\Proj"), &plan, record(Path::new(r"G:\FAB\Proj")), &d.path().join("x.json"));
+    assert!(matches!(r, Err(AddError::Protected)));
+}
