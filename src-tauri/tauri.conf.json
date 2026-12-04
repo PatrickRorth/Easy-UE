@@ -15,7 +15,7 @@
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' asset: http://asset.localhost https://media.fab.com https:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
-      "assetProtocol": { "enable": true, "scope": ["**/Saved/AutoScreenshot.png"] }
+      "assetProtocol": { "enable": true, "scope": ["**/Saved/AutoScreenshot.png", "**/Engine/Content/Splash/EdSplash.bmp"] }
     }
   },
   "bundle": { "active": false, "icon": ["icons/icon.ico"] }

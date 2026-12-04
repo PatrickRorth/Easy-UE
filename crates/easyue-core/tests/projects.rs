@@ -1,5 +1,5 @@
 use easyue_core::model::{Engine, EngineSource, ProjectSource};
-use easyue_core::projects::{list_projects, parse_recent_projects, read_engine_association, resolve_engine, scan_project_folder};
+use easyue_core::projects::{editor_for_engine, list_projects, parse_recent_projects, read_engine_association, resolve_engine, scan_project_folder};
 use easyue_core::settings::Settings;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -213,4 +213,14 @@ fn only_chosen_folders_are_listed() {
     assert_eq!(names, vec!["Inside"]);
     assert_eq!(list[0].last_opened.as_deref(), Some("2026-05-05T05:05:05Z"));
     assert!(list_projects(lad.path(), &[]).is_empty(), "no folders chosen: no projects");
+}
+
+#[test]
+fn editor_for_engine_matches_folder_case_and_slashes() {
+    let mut e = engine("F:/UE_5.8", "5.8.4");
+    e.editor_exe = Some(PathBuf::from("F:/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe"));
+    let engines = vec![engine("F:/UE_5.7", "5.7.4"), e];
+    assert_eq!(editor_for_engine(&engines, Path::new(r"f:\ue_5.8\")), Some(PathBuf::from("F:/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe")));
+    assert_eq!(editor_for_engine(&engines, Path::new("F:/UE_5.7")), None, "no exe");
+    assert_eq!(editor_for_engine(&engines, Path::new("F:/UE_5.9")), None, "unknown");
 }

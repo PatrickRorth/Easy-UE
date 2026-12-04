@@ -151,6 +151,17 @@ pub fn resolve_engine<'a>(association: &str, engines: &'a [Engine]) -> Option<&'
         .max_by_key(|e| version_parts(&e.version))
 }
 
+/// The editor exe of the engine installed in `root` (any case or slash style).
+pub fn editor_for_engine(engines: &[Engine], root: &Path) -> Option<PathBuf> {
+    let want = normalize_path(root);
+    engines.iter().find(|e| normalize_path(&e.path) == want).and_then(|e| e.editor_exe.clone())
+}
+
+/// Starts the editor with no project, so Unreal shows its own project browser.
+pub fn launch_editor(editor_exe: &Path) -> std::io::Result<()> {
+    std::process::Command::new(editor_exe).spawn().map(|_| ())
+}
+
 /// Starts the editor detached, without waiting.
 pub fn launch_project(editor_exe: &Path, uproject: &Path) -> std::io::Result<()> {
     std::process::Command::new(editor_exe).arg(uproject).spawn().map(|_| ())

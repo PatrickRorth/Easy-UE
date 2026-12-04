@@ -104,6 +104,7 @@ export const listEngines = () => invoke<Engine[]>("list_engines");
 export const listPlugins = (enginePath: string) => invoke<Plugin[]>("list_plugins", { enginePath });
 export const listProjects = () => invoke<ProjectView[]>("list_projects");
 export const launchProject = (uprojectPath: string) => invoke<void>("launch_project", { uprojectPath });
+export const launchEngine = (enginePath: string) => invoke<void>("launch_engine", { enginePath });
 export const getSettings = () => invoke<Settings>("get_settings");
 export const addProjectFolder = (path: string) => invoke<Settings>("add_project_folder", { path });
 export const removeProjectFolder = (path: string) => invoke<Settings>("remove_project_folder", { path });

@@ -9,7 +9,7 @@
   import ConfirmDialog from "../components/ConfirmDialog.svelte";
   import JobCard from "../components/JobCard.svelte";
   import FabLibrary from "../components/FabLibrary.svelte";
-  import { isOpen, setOpen, type Section } from "../lib/collapse";
+  import { isOpen, setOpen } from "../lib/collapse";
   import { doDeleteEngine, doResumeEngine, doUndo, doUpdateEngine, engineLabel, epic, jobRunning, jobs } from "../lib/updates.svelte";
 
   let engines = $state<Engine[] | null>(null);
@@ -25,7 +25,7 @@
   /** "Preview 2" for preview engines, by path. */
   let preview = $state<Record<string, string>>({});
   let open = $state({ plugins: isOpen("plugins"), library: isOpen("library") });
-  function toggle(s: Section) {
+  function toggle(s: "plugins" | "library") {
     open[s] = !open[s];
     setOpen(s, open[s]);
   }

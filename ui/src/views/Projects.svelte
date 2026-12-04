@@ -1,6 +1,7 @@
 <script lang="ts">
   import { convertFileSrc } from "@tauri-apps/api/core";
-  import { launchProject, listProjects, type ProjectView } from "../lib/api";
+  import { enginePreview, launchEngine, launchProject, listEngines, listProjects, type Engine, type ProjectView } from "../lib/api";
+  import { isOpen, setOpen } from "../lib/collapse";
   import { folderOf, hueOf, majorMinor, relativeDate } from "../lib/format";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
@@ -24,6 +25,42 @@
   }
   load();
 
+  // "Nyt projekt": one card per installed engine, newest first.
+  let engines = $state<Engine[]>([]);
+  let preview = $state<Record<string, string>>({});
+  let noSplash = $state<Record<string, boolean>>({});
+  let newOpen = $state(isOpen("newProject"));
+  const num = (v: string) => v.split(".").map((x) => parseInt(x, 10) || 0);
+  const newer = (a: Engine, b: Engine) => {
+    const [x, y] = [num(a.version), num(b.version)];
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((y[i] ?? 0) !== (x[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
+    return 0;
+  };
+  listEngines()
+    .then((es) => {
+      engines = es.filter((e) => e.editorExe).sort(newer);
+      for (const e of engines) enginePreview(e.path).then((p) => { if (p) preview[e.path] = p; }).catch(() => {});
+    })
+    .catch(() => {});
+
+  function toggleNew() {
+    newOpen = !newOpen;
+    setOpen("newProject", newOpen);
+  }
+
+  async function startEngine(e: Engine) {
+    if (launching.has(e.path)) return;
+    launching.add(e.path);
+    setTimeout(() => launching.delete(e.path), 5000);
+    showToast(t.projects.launching(`UE ${e.version}`), 2500);
+    try {
+      await launchEngine(e.path);
+    } catch (err) {
+      showToast(t.error(err));
+    }
+  }
+  const splash = (e: Engine) => convertFileSrc(`${e.path}\\Engine\\Content\\Splash\\EdSplash.bmp`);
+
   // One launch per project per few seconds: a double-click must not start several editors.
   const launching = new Set<string>();
 
@@ -43,6 +80,34 @@
 </script>
 
 <section class="view">
+  {#if engines.length}
+    <div class="view-head">
+      <button class="fold" aria-expanded={newOpen} onclick={toggleNew}>
+        <span class="caret">{newOpen ? "▾" : "▸"}</span>
+        <h1>{t.projects.newTitle}</h1>
+      </button>
+      <span class="muted hint">{t.projects.newHint}</span>
+    </div>
+    {#if newOpen}
+      <ul class="new">
+        {#each engines as e (e.path)}
+          <li class="card" title={e.path} ondblclick={() => startEngine(e)}>
+            <div class="thumb" style="--h:{hueOf(e.version)}">
+              {#if !noSplash[e.path]}
+                <img src={splash(e)} alt="" onerror={() => (noSplash[e.path] = true)} />
+              {/if}
+              <button class="play" aria-label={t.projects.newCard} onclick={() => startEngine(e)} ondblclick={(ev) => ev.stopPropagation()}>＋</button>
+            </div>
+            <div class="info">
+              <div class="name">UE {e.version}{#if preview[e.path]}<span class="preview">{" · "}{preview[e.path]}</span>{/if}</div>
+              <div class="meta"><small>{t.projects.newCard}</small></div>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {/if}
+
   <div class="view-head">
     <h1>{t.projects.title}</h1>
     <UpdatePill />
@@ -84,6 +149,11 @@
 </section>
 
 <style>
+  .fold { display: flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; padding: 0; cursor: pointer; }
+  .caret { color: var(--muted); width: 12px; font-size: 12px; }
+  .hint { font-size: 12px; }
+  .preview { color: var(--accent); font-weight: 600; }
+  ul.new { margin-bottom: 28px; }
   ul {
     list-style: none; margin: 0; padding: 0;
     display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px;

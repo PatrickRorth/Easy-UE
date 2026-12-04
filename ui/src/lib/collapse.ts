@@ -1,5 +1,5 @@
-// Which sections on the Motorer page are folded in. Remembered between starts.
-export type Section = "plugins" | "library";
+// Which sections (Motorer, Projekter) are folded in. Remembered between starts.
+export type Section = "plugins" | "library" | "newProject";
 
 const key = (s: Section) => `easyue.open.${s}`;
 

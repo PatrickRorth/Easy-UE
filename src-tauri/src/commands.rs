@@ -2,7 +2,7 @@ use easyue_core::engines::{discover_engines, read_launcher_installed, read_regis
 use easyue_core::model::{Engine, Plugin, Project};
 use easyue_core::paths::EpicPaths;
 use easyue_core::plugins::{load_item_index, scan_engine_plugins};
-use easyue_core::projects::{launch_project as core_launch, list_projects as core_list, read_engine_association, resolve_engine};
+use easyue_core::projects::{editor_for_engine, launch_editor, launch_project as core_launch, list_projects as core_list, read_engine_association, resolve_engine};
 use easyue_core::settings::{default_path, Settings};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -73,6 +73,16 @@ pub async fn launch_project(uproject_path: String) -> Result<(), String> {
             .and_then(|e| e.editor_exe.clone())
             .ok_or_else(|| "Motor ikke installeret".to_string())?;
         core_launch(&exe, &path).map_err(|e| format!("Kunne ikke starte Unreal: {e}"))
+    })
+    .await?
+}
+
+/// "Nyt projekt": starts an engine's editor without a project (Unreal's project browser).
+#[tauri::command]
+pub async fn launch_engine(engine_path: String) -> Result<(), String> {
+    blocking(move || {
+        let exe = editor_for_engine(&engines_now(), Path::new(&engine_path)).ok_or_else(|| "Motor ikke installeret".to_string())?;
+        launch_editor(&exe).map_err(|e| format!("Kunne ikke starte Unreal: {e}"))
     })
     .await?
 }

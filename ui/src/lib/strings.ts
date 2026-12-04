@@ -21,6 +21,9 @@ export const t = {
     yesterday: "i går",
     neverOpened: "ikke åbnet endnu",
     launching: (name: string) => `Starter ${name}…`,
+    newTitle: "Nyt projekt",
+    newHint: "Start en motor og vælg skabelon i Unreal",
+    newCard: "Opret projekt",
   },
   engines: {
     title: "Motorer",
