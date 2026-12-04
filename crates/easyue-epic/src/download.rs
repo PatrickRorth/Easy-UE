@@ -6,7 +6,7 @@
 
 use crate::auth::{map_err, Session};
 use crate::{with_timeout, EpicError};
-use easyue_core::install_paths::{plan_layout, PathError, PluginLayout};
+use easyue_core::install_paths::{layout_for, PackageKind, PathError, PluginLayout};
 use egs_api::api::types::chunk::Chunk;
 use egs_api::api::types::download_manifest::{DownloadManifest, FileManifestList};
 use serde::Serialize;
@@ -49,6 +49,7 @@ pub struct Progress {
 
 pub struct PreparedDownload {
     pub layout: PluginLayout,
+    pub kind: PackageKind,
     pub build_version: String,
     pub app_name: String,
     pub download_bytes: u128,
@@ -126,9 +127,10 @@ fn from_manifest(m: DownloadManifest, manifest_raw: Vec<u8>, build_version: Stri
     let files = m.files();
     let mut names: Vec<String> = files.keys().cloned().collect();
     names.sort();
-    let layout = plan_layout(&names).map_err(DownloadError::BadPath)?;
+    let (kind, layout) = layout_for(&names).map_err(DownloadError::BadPath)?;
     Ok(PreparedDownload {
         layout,
+        kind,
         build_version,
         app_name: m.app_name_string.clone(),
         download_bytes: m.total_download_size(),

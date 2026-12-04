@@ -24,6 +24,65 @@ pub enum PathError {
     Unsafe(String),
     NotMarketplace(String),
     MixedFolders,
+    /// A complete project or an unknown layout: EasyUE installs neither.
+    NotInstallable,
+}
+
+/// What a Fab download is, judged from its file names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PackageKind {
+    Plugin,
+    AssetPack,
+    Project,
+    Unknown,
+}
+
+fn norm(name: &str) -> String {
+    name.replace('\\', "/").to_lowercase()
+}
+
+/// `.uproject` in the root = project; any `.uplugin` = plugin; only
+/// `Content/…` = asset pack; anything else is unknown.
+pub fn classify(names: &[String]) -> PackageKind {
+    let names: Vec<String> = names.iter().map(|n| norm(n)).collect();
+    if names.is_empty() {
+        PackageKind::Unknown
+    } else if names.iter().any(|n| !n.contains('/') && n.ends_with(".uproject")) {
+        PackageKind::Project
+    } else if names.iter().any(|n| n.ends_with(".uplugin")) {
+        PackageKind::Plugin
+    } else if names.iter().all(|n| n.starts_with("content/")) {
+        PackageKind::AssetPack
+    } else {
+        PackageKind::Unknown
+    }
+}
+
+/// An asset pack: every file safe and under `Content/`. `rel` is the
+/// manifest name as a path relative to the project folder.
+pub fn plan_asset_pack(names: &[String]) -> Result<PluginLayout, PathError> {
+    if names.is_empty() {
+        return Err(PathError::Empty);
+    }
+    let mut files = Vec::with_capacity(names.len());
+    for name in names {
+        let rel = safe_rel(name)?;
+        if !norm(name).starts_with("content/") || rel.components().count() < 2 {
+            return Err(PathError::NotInstallable);
+        }
+        files.push(PlannedFile { manifest_name: name.clone(), rel });
+    }
+    Ok(PluginLayout { folder: "Content".into(), files })
+}
+
+/// The layout for whatever the download is; projects and unknown layouts fail.
+pub fn layout_for(names: &[String]) -> Result<(PackageKind, PluginLayout), PathError> {
+    match classify(names) {
+        PackageKind::Plugin => plan_layout(names).map(|l| (PackageKind::Plugin, l)),
+        PackageKind::AssetPack => plan_asset_pack(names).map(|l| (PackageKind::AssetPack, l)),
+        _ => Err(PathError::NotInstallable),
+    }
 }
 
 const PREFIX: [&str; 3] = ["engine", "plugins", "marketplace"];

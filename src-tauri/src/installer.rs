@@ -7,6 +7,7 @@ use crate::commands::engines_now;
 use crate::{checker, procs, texts, token_store};
 use easyue_core::engines::read_launcher_installed;
 use easyue_core::fab_updates::{changelist, install_candidates};
+use easyue_core::install_paths::{PackageKind, PathError};
 use easyue_core::installed::{self, effective_entries, plugin_dir, InstalledEntry, InstalledList};
 use easyue_core::model::{normalize_path, Engine, EngineSource, InstallCandidate};
 use easyue_core::paths::EpicPaths;
@@ -76,6 +77,7 @@ pub(crate) fn map_download(e: &DownloadError, engine: &Path) -> String {
     match e {
         DownloadError::Epic(EpicError::LoginFailed) => texts::INSTALL_NOT_LOGGED_IN.into(),
         DownloadError::Epic(_) | DownloadError::Network(_) => texts::INSTALL_NETWORK.into(),
+        DownloadError::BadPath(PathError::NotInstallable) => texts::INSTALL_NOT_PLUGIN.into(),
         DownloadError::BadPath(_) => texts::INSTALL_BAD_PATH.into(),
         DownloadError::HashMismatch(_) => texts::INSTALL_HASH_BAD.into(),
         DownloadError::Cancelled => texts::INSTALL_CANCELLED.into(),
@@ -173,6 +175,9 @@ async fn job(app: &AppHandle, engine_path: &str, t: &Target, cancel: Arc<AtomicB
         download::prepare(session, &t.artifact_id, &t.namespace, &t.asset_id).await.map_err(|e| map_download(&e, &engine.path))?
     };
 
+    if prepared.kind != PackageKind::Plugin {
+        return Err(texts::INSTALL_NOT_PLUGIN.into());
+    }
     let folder = prepared.layout.folder.clone();
     if t.is_update && !folder.eq_ignore_ascii_case(&t.artifact_id) {
         return Err(texts::INSTALL_FOLDER_MISMATCH.into());

@@ -48,6 +48,7 @@ pub const INSTALL_NOT_EPIC_ENGINE: &str = "Plugins kan kun installeres i motorer
 pub const INSTALL_NOT_INSTALLABLE: &str = "Denne opdatering kan kun installeres via Fab.";
 pub const INSTALL_NOT_FOUND: &str = "Pluginnet findes ikke i dit Fab-bibliotek. Tjek for opdateringer og prøv igen.";
 pub const INSTALL_FOLDER_MISMATCH: &str = "Epics nye version ligger i en anden mappe. Intet er ændret.";
+pub const INSTALL_NOT_PLUGIN: &str = "Varen er ikke en plugin og kan ikke installeres til en motor.";
 pub const INSTALL_FOLDER_EXISTS: &str = "Mappen til pluginnet findes allerede i motoren. Intet er ændret.";
 pub const INSTALL_ALREADY_CURRENT: &str = "Den nyeste version er allerede installeret.";
 pub const UNDO_NOTHING: &str = "Der er intet at fortryde.";
