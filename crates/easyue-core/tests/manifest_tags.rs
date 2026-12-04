@@ -122,6 +122,7 @@ fn chosen_tags_uses_50_percent_of_single_tag_files() {
 fn part_labels_are_danish() {
     assert_eq!(part_label("templates"), "Skabeloner og startindhold");
     assert_eq!(part_label("editor_symbols"), "Debug-symboler (stor)");
+    assert_eq!(part_label("starter_content"), "Startindhold");
     assert_eq!(part_label("platform_VOS"), "visionOS");
     assert_eq!(part_label("weird_tag"), "weird_tag");
 }

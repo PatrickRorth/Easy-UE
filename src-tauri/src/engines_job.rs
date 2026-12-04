@@ -106,6 +106,16 @@ impl EngineRegistry {
     }
 }
 
+/// After a finished install or update: a new engine (state "installing")
+/// becomes EasyUE's ("installed"); an updated engine keeps its owner.
+fn mark_finished(reg: &mut EngineRegistry, engine: &Path, tags: Vec<String>) {
+    let state = match reg.get(engine).map(|e| e.state.as_str()) {
+        Some("installing") | Some("installed") => "installed",
+        _ => "",
+    };
+    reg.set(engine, tags, state);
+}
+
 fn registry_update(f: impl FnOnce(&mut EngineRegistry)) {
     let p = registry_path();
     let mut r = EngineRegistry::load(&p);
@@ -241,7 +251,7 @@ async fn run_engine(app: &AppHandle, m: &EngineManifest, plan: EnginePlan, title
     if !committed {
         return Err(texts::ENGINE_COMMIT_WAITING.into());
     }
-    registry_update(|reg| reg.set(&root, plan.install_tags.clone(), "installed"));
+    registry_update(|reg| mark_finished(reg, &root, plan.install_tags.clone()));
     Ok(plan.build_version.clone())
 }
 
@@ -393,7 +403,7 @@ pub async fn resume_engine(app: AppHandle, engine_path: String) -> Result<(), St
                 .await
                 .map_err(|e| texts::install_failed(&e.to_string()))?
                 .map_err(|e| crate::installer::map_io(&e, &root, false))?;
-            registry_update(|reg| reg.set(&root, plan.install_tags.clone(), "installed"));
+            registry_update(|reg| mark_finished(reg, &root, plan.install_tags.clone()));
             return Ok(plan.build_version.clone());
         }
         // A rollback that could not finish earlier is retried before new files come in.
@@ -690,6 +700,8 @@ pub async fn install_engine(app: AppHandle, app_name: String, folder: String, ta
             namespace: m.namespace.clone(),
         };
         engine_swap::save_plan(&plan).map_err(io)?;
+        // The manifest (hundreds of MB parsed) is not needed after this job.
+        *LAST_MANIFEST.lock().unwrap() = None;
         run_engine(&app2, &m, plan, &title, cancel).await
     })
     .await
@@ -838,6 +850,22 @@ mod tests {
         assert!(engine_swap::journal_phase(&root).is_some(), "nothing touched while Epic runs");
         recover_engines_at(&epic, std::slice::from_ref(&root), false);
         assert!(engine_swap::journal_phase(&root).is_none(), "handled once Epic is closed");
+    }
+
+    #[test]
+    fn finished_job_keeps_who_installed_the_engine() {
+        let mut r = EngineRegistry::default();
+        let (epic_engine, ours, fresh) = (Path::new(r"F:\UE_5.8"), Path::new(r"F:\UE_5.6"), Path::new(r"F:\UE_5.5"));
+        r.set(epic_engine, vec![], "");
+        r.set(ours, vec![], "installed");
+        r.set(fresh, vec![], "installing");
+        mark_finished(&mut r, epic_engine, vec!["templates".into()]);
+        mark_finished(&mut r, ours, vec![]);
+        mark_finished(&mut r, fresh, vec![]);
+        assert_eq!(r.get(epic_engine).unwrap().state, "", "an update of an Epic engine stays Epic's");
+        assert_eq!(r.get(epic_engine).unwrap().tags, ["templates"]);
+        assert_eq!(r.get(ours).unwrap().state, "installed");
+        assert_eq!(r.get(fresh).unwrap().state, "installed", "a new install becomes EasyUE's");
     }
 
     #[test]

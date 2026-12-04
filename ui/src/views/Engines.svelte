@@ -34,6 +34,10 @@
   const normPath = (p: string) => p.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
   const nameOf = (e: Engine) => `UE ${majorMinor(e.version)}`;
   const updateFor = (e: Engine) => epic.check.lastGood?.engines.find((u) => normPath(u.enginePath) === normPath(e.path));
+  // The running job's own engine is shown by the job card, not as unfinished.
+  const unfinished = $derived(
+    jobs.engineJobs.filter((j) => !(jobs.install.kind === "running" && normPath(jobs.install.enginePath) === normPath(j.enginePath))),
+  );
   const jobName = (j: EngineJobInfo) => engineLabel(j.appName);
   const unfinishedText = (j: EngineJobInfo) =>
     j.state === "deleting" ? t.motor.unfinishedDelete : j.isNew ? t.motor.unfinishedInstall : t.motor.unfinishedUpdate;
@@ -92,7 +96,7 @@
 
   <JobCard />
 
-  {#each jobs.engineJobs as j (j.enginePath)}
+  {#each unfinished as j (j.enginePath)}
     <div class="unfinished">
       <div class="info">
         <b>{unfinishedText(j)} · {jobName(j)}</b>
