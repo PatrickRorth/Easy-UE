@@ -72,3 +72,16 @@ pub fn install_wrong_engine(build_mm: &str, engine_mm: &str) -> String {
 pub fn install_failed(e: &str) -> String {
     format!("Installationen fejlede: {e}")
 }
+
+// F5: "Tilføj til projekt"
+pub const PROJECT_ADD_PROTECTED: &str = r"Projekter under G:\FAB røres ikke.";
+pub const PROJECT_ADD_ALREADY: &str = "Pakken er allerede tilføjet til projektet. Intet er ændret.";
+pub const PROJECT_ADD_NO_VERSION: &str = "Pakken har ingen Windows-version.";
+pub const PROJECT_ADD_NOT_PACK: &str = "Kan ikke tilføjes fra EasyUE: pakken indeholder mere end Content.";
+pub const PROJECT_ADD_CONFLICT: &str = "Projektet har allerede filer med samme navn. Intet er ændret.";
+pub const PROJECT_ADD_NOT_OWNED: &str = "Varen er ikke i dit bibliotek endnu.";
+pub const PROJECT_ADD_NO_PROJECT: &str = "Projektet findes ikke længere.";
+
+pub fn project_add_editor(name: &str) -> String {
+    format!("Luk Unreal Editor for {name} først.")
+}

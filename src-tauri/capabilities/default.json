@@ -40,6 +40,8 @@
     "allow-engine-extra",
     "allow-free-space",
     "allow-delete-engine",
+    "allow-list-add-targets",
+    "allow-add-to-project",
     "notification:default",
     { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://www.fab.com/*" }] }
   ]

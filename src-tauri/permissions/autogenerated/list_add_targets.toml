@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-add-targets"
+description = "Enables the list_add_targets command without any pre-configured scope."
+commands.allow = ["list_add_targets"]
+
+[[permission]]
+identifier = "deny-list-add-targets"
+description = "Denies the list_add_targets command without any pre-configured scope."
+commands.deny = ["list_add_targets"]

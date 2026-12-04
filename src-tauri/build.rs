@@ -38,6 +38,8 @@ fn main() {
         "engine_extra",
         "free_space",
         "delete_engine",
+        "list_add_targets",
+        "add_to_project",
     ])))
     .expect("tauri build failed");
 }
