@@ -1,6 +1,6 @@
 # EasyUE F5: Fab-butik i EasyUE (design)
 
-Dato: 2026-12-04 · Status: til godkendelse · Bygger på hovedspec `docs/specs/2026-12-03-easyue-launcher-design.md` (pkt. 8, F5), F3 (plugin-installation) og F4 (Epic-registre).
+Dato: 2026-12-04 · Status: godkendt (brugeren overlod de åbne valg til mig, se pkt. 9) · Bygger på hovedspec `docs/specs/2026-12-03-easyue-launcher-design.md` (pkt. 8, F5), F3 (plugin-installation) og F4 (Epic-registre).
 
 ## 1. Hvorfor
 
@@ -76,6 +76,10 @@ Brugeren vil se Fab, købe og surfe normalt **og installere derfra, ligesom Fab 
 | I biblioteket, men ingen Unreal Engine-build | "Kan ikke installeres fra EasyUE" |
 | Ikke logget ind i EasyUE | "Log ind under Indstillinger for at installere" |
 | Biblioteket kunne ikke hentes | "Fab svarer ikke lige nu. Prøv igen senere." |
+| Ingen køb fundet efter 5 min. på siden | "Ikke fundet i dit bibliotek. Er du logget ind på Fab med samme konto som i EasyUE?" |
+| Asset pack med filer uden for `Content` eller "Complete Project" | "Kan ikke tilføjes fra EasyUE" |
+
+Produkttype (plugin, asset pack, ikke-UE) aflæses fra Fabs offentlige produktdata for siden (kun læsning, se pkt. 5.7). Manifestet bekræfter typen, før noget installeres.
 
 ### 5.3 At opdage et køb
 - Står brugeren på en produktside, der ikke er i biblioteket, henter EasyUE biblioteket igen hvert 15. sekund, i højst 5 minutter pr. side. Opdages varen, skifter bjælken tilstand, og opdateringspanelets "Nyt i biblioteket" opdateres også.
@@ -85,13 +89,16 @@ Brugeren vil se Fab, købe og surfe normalt **og installere derfra, ligesom Fab 
 Genbruger F3: samme dialog (vælg motor med en passende Windows-build), samme job, samme fortryd, og samme Epic-registre (F3/F4: `.item`, `.dat`, `.egstore`-manifest, sync hvis Epic kører).
 
 ### 5.5 Asset pack: "Tilføj til projekt…"
-- **Dialog:** liste over projekter (fra EasyUE's projektliste), **undtagen alt under G:\FAB**. Projekter, hvis motorversion passer med en af pakkens versioner, står øverst. Andre vises nedtonet med "Kræver UE x.y".
+- **Dialog:** liste over projekter (fra EasyUE's projektliste), **undtagen alt under G:\FAB**. Projekter, hvis motorversion passer med en af pakkens versioner, står øverst. Andre kan også vælges, men med advarslen "Pakken er lavet til UE x.y. Den virker som regel i nyere versioner." Projekter med ukendt motorversion kan vælges med advarslen "Ukendt motorversion".
+- **Valg af pakkeversion:** den nyeste version, der er ≤ projektets motorversion. Findes ingen, vælges den ældste version over projektets.
+- **Kun `Content`:** indeholder pakken filer uden for `Content/` (fx `Config/`, `Source/`) eller er den et "Complete Project", afvises hele pakken: "Kan ikke tilføjes fra EasyUE". Intet kopieres.
+- **Tilføjes én gang:** en nyere version af en pakke, der allerede er tilføjet, giver "Intet er ændret". `project-adds.json` gemmer version og SHA1 for hver fil, så opdatering kan bygges senere.
 - **Trin:**
   1. Hent pakkens manifest og filer som i F3 (samme download, SHA1-tjek) til en midlertidig mappe under `%LOCALAPPDATA%\EasyUE\staging\`, **ikke** i projektet.
   2. Tjek, at ingen af pakkens filer findes i projektet i forvejen. Findes en fil med samme indhold (SHA1), springes den over. Findes en fil med andet indhold: stop, intet kopieres, og vis "Projektet har allerede filer med samme navn. Intet er ændret."
   3. Kopiér filerne ind i `<projekt>\Content\…`. Kun nye filer.
   4. Gem listen over tilføjede filer i `%APPDATA%\EasyUE\project-adds.json` (projekt, vare, build, filer). Ikke i projektet.
-- Projektets editor bør være lukket. Kører den, advares der: "Luk Unreal Editor for <projekt> først."
+- **Editoren skal være lukket:** kører Unreal Editor for projektet, starter jobbet ikke: "Luk Unreal Editor for <projekt> først." (Genbruger `procs.rs`.)
 - Fejler kopieringen halvvejs, slettes de filer, der allerede er kopieret (de står på listen), så projektet er som før.
 
 ### 5.6 Ét job ad gangen
@@ -101,6 +108,8 @@ Asset pack-jobbet bruger samme jobkø og statuskort som F3/F4 (`InstallState`, `
 - Fab-webviewen får **ingen** Tauri-kapabilitet: den kan ikke kalde nogen kommando. Kun hovedvinduets egen side (`main`) kan.
 - EasyUE læser kun adressen på den side, der vises (via navigationshændelser), aldrig sidens indhold eller cookies.
 - Adresser logges kun som værtsnavn.
+- EasyUE må lave **læse-kald** til Fabs offentlige produktdata for at kende produktets type og formater. Aldrig køb eller andre skrivende kald.
+- Log ud i EasyUE rydder også Epic- og Fab-cookies i EasyUE's WebView2-profil, så Fab-visningen og EasyUE altid bruger samme konto.
 
 ## 6. Arkitektur (mine valg)
 - **Indlejring:** Tauri 2 child-webview (`Window::add_child` / multiwebview) i hovedvinduet. Kræver Tauri-featuren `unstable`. **Reserve,** hvis det ikke virker stabilt på WebView2: et separat vindue uden ramme, der følger hovedvinduets indholdsfelt (afgøres i spiken).
@@ -112,13 +121,24 @@ Asset pack-jobbet bruger samme jobkø og statuskort som F3/F4 (`InstallState`, `
 - **UI:** `FabShop.svelte` med bjælken, `ProjectAddDialog.svelte`.
 
 ## 7. Spike først (før planen)
-Logget ind, med brugeren til stede:
+Spiken køres før planen skrives, så planen bygger på svarene og ikke på gæt. Logget ind, med brugeren til stede:
 1. Virker child-webview i hovedvinduet med fab.com (login, rul, betalingsside)?
 2. Er brugeren logget ind på Fab via F1's WebView2-profil?
 3. Ét gratis asset pack og én gratis plugin: hvordan ser manifestet ud (rodmappe, `Content/`, `.uplugin`)?
 4. Skriver Epic-launcheren noget i `LauncherInstalled.dat`/`.item` ved "Add to Project"? (Kun-læs: sammenlign filerne før og efter, hvis brugeren vil prøve det i launcheren.)
 5. Hvilke domæner bruger Fabs betaling?
+6. Hvilket offentligt produktdata-kald giver type og formater for en listing?
+7. Kan EasyUE rydde WebView2-cookies for epicgames.com og fab.com ved log ud?
 
 ## 8. Op til bygherren
 - Præcis placering af bjælkens knapper og ikoner (design A: mørk, én orange accent).
 - Om "Nyt i biblioteket" i opdateringspanelet får en "Vis på Fab"-knap, der åbner Fab-visningen på varen.
+
+## 9. Mine valg efter reviewet (brugeren: "what you think is best")
+- Asset packs med filer uden for `Content` eller "Complete Project": afvises (holder sig inden for brugerens godkendelse).
+- Projekter med anden UE-version: kan vælges med advarsel; nyeste pakkeversion ≤ projektets.
+- Konto-forskel: tekst efter 5 min. uden fund; log ud rydder også Fab-login i EasyUE.
+- Produkttype: læse-kald til Fabs offentlige produktdata er tilladt.
+- Pakker tilføjes én gang; version og SHA1 gemmes til senere opdatering.
+- Kørende editor blokerer jobbet.
+- Spiken køres før planen.
