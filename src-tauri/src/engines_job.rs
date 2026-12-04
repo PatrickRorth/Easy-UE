@@ -495,7 +495,13 @@ pub async fn engine_extra(engine_path: String) -> EngineExtra {
         let by_easyue = reg.get(&root).is_some_and(|e| e.state == "installed");
         let tags: Vec<String> = match reg.get(&root) {
             Some(e) => e.tags.clone(),
-            None => local_state(&root).map(|(_, _, _, c)| c.into_iter().collect()).unwrap_or_default(),
+            None => match local_state(&root) {
+                Ok((_, _, _, c)) => c.into_iter().collect(),
+                Err(e) => {
+                    eprintln!("EasyUE: dele for {} kunne ikke læses: {e}", root.display());
+                    vec![]
+                }
+            },
         };
         EngineExtra { parts: tags.iter().map(|t| easyue_core::manifest_tags::part_label(t)).collect(), by_easyue }
     })

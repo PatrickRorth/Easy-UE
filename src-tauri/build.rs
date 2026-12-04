@@ -25,6 +25,19 @@ fn main() {
         "get_install_state",
         "list_install_candidates",
         "list_easyue_installed",
+        "epic_sync_status",
+        "update_engine",
+        "resume_engine",
+        "engine_update_info",
+        "list_engine_jobs",
+        "list_installable_engines",
+        "engine_parts",
+        "install_engine",
+        "run_prereqs",
+        "engine_size",
+        "engine_extra",
+        "free_space",
+        "delete_engine",
     ])))
     .expect("tauri build failed");
 }
