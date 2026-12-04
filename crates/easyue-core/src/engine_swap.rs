@@ -301,7 +301,10 @@ pub fn commit(epic: &EpicPaths, p: &EnginePlan) -> io::Result<()> {
     let _ = std::fs::remove_dir_all(engine_backup_dir(&p.engine));
     let _ = std::fs::remove_dir_all(bps_dir(&p.engine));
     let _ = std::fs::remove_file(engine_plan_path(&p.engine));
-    std::fs::remove_file(engine_journal_path(&p.engine)).or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+    std::fs::remove_file(engine_journal_path(&p.engine)).or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) })?;
+    // Only when empty: plugin undo data may live there too.
+    let _ = std::fs::remove_dir(work_dir(&p.engine));
+    Ok(())
 }
 
 /// Finishes or rolls back a swap cut off by a crash.

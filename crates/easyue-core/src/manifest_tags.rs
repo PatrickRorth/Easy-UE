@@ -126,6 +126,7 @@ pub fn part_label(tag: &str) -> String {
         "templates" => "Skabeloner og startindhold",
         "engine_source" => "Motorens kildekode",
         "editor_symbols" => "Debug-symboler (stor)",
+        "starter_content" => "Startindhold",
         "metahuman_content" => "MetaHuman",
         "platform_Android" => "Android",
         "platform_IOS" => "iOS",

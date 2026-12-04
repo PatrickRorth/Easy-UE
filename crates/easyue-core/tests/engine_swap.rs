@@ -135,6 +135,7 @@ fn swap_and_commit_replaces_files_and_updates_epic() {
     assert!(!bps_dir(&e.engine).exists());
     assert!(!engine_plan_path(&e.engine).exists());
     assert!(!engine_journal_path(&e.engine).exists());
+    assert!(!engine_journal_path(&e.engine).parent().unwrap().exists(), "empty .easyue folder removed");
     assert_eq!(rd(&e.engine.join(".egstore").join(format!("{G}.manifest"))).as_deref(), Some("NEWMANIFEST"));
     let it = item(&e, G);
     assert_eq!(it["AppVersionString"], "5.8.5-2");
