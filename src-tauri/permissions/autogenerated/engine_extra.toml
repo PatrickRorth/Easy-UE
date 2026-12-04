@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-engine-extra"
+description = "Enables the engine_extra command without any pre-configured scope."
+commands.allow = ["engine_extra"]
+
+[[permission]]
+identifier = "deny-engine-extra"
+description = "Denies the engine_extra command without any pre-configured scope."
+commands.deny = ["engine_extra"]

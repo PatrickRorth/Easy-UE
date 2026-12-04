@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-engine-update-info"
+description = "Enables the engine_update_info command without any pre-configured scope."
+commands.allow = ["engine_update_info"]
+
+[[permission]]
+identifier = "deny-engine-update-info"
+description = "Denies the engine_update_info command without any pre-configured scope."
+commands.deny = ["engine_update_info"]
