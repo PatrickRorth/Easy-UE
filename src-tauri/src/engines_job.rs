@@ -735,6 +735,50 @@ pub async fn engine_size(engine_path: String) -> u64 {
     tauri::async_runtime::spawn_blocking(move || easyue_core::install_folder::tree_size(Path::new(&engine_path))).await.unwrap_or(0)
 }
 
+/// `None`: not a preview. Otherwise "Preview 2" (cached per build), or
+/// "Preview" when Epic's catalog cannot be asked or has no number.
+#[tauri::command]
+pub async fn engine_preview(app: AppHandle, engine_path: String) -> Option<String> {
+    use easyue_core::preview::{default_path, is_preview_item, preview_label, PreviewCache};
+    let root = PathBuf::from(&engine_path);
+    let (app_name, build, ns, item_id) = tauri::async_runtime::spawn_blocking(move || {
+        let items = list_items(&EpicPaths::system().manifests_dir);
+        let it = engine_item(&items, &root)?;
+        if !is_preview_item(&it.json) {
+            return None;
+        }
+        let s = |k: &str| it.json[k].as_str().unwrap_or("").to_string();
+        Some((s("AppName"), s("AppVersionString"), s("CatalogNamespace"), s("CatalogItemId")))
+    })
+    .await
+    .ok()??;
+    if let Some(l) = PreviewCache::load(&default_path()).get(&app_name, &build) {
+        return Some(l.to_string());
+    }
+    let title = {
+        let auth = app.state::<AuthState>();
+        let mut guard = auth.session.lock().await;
+        match guard.as_mut() {
+            Some(session) => {
+                if easyue_epic::refresh(session).await.is_ok() {
+                    let _ = token_store::save(&session.saved_json());
+                    easyue_epic::engines::fetch_version_title(session, &ns, &item_id, &app_name).await.ok().flatten()
+                } else {
+                    None
+                }
+            }
+            None => None,
+        }
+    };
+    let label = preview_label(title.as_deref());
+    if title.is_some() {
+        let mut c = PreviewCache::load(&default_path());
+        c.set(&app_name, &build, &label);
+        let _ = c.save(&default_path());
+    }
+    Some(label)
+}
+
 #[tauri::command]
 pub async fn delete_engine(app: AppHandle, engine_path: String) -> Result<(), String> {
     let root = PathBuf::from(&engine_path);

@@ -264,3 +264,6 @@ export const listAddTargets = (assetId: string) => invoke<AddTarget[]>("list_add
 export const addToProject = (assetId: string, uprojectPath: string) => invoke<void>("add_to_project", { assetId, uprojectPath });
 export const onFabPage = (f: (url: string) => void): Promise<UnlistenFn> => listen<string>("fab-page", (e) => f(e.payload));
 export const onFabInstall = (f: (listingId: string) => void): Promise<UnlistenFn> => listen<string>("fab-install", (e) => f(e.payload));
+
+// F6
+export const enginePreview = (enginePath: string) => invoke<string | null>("engine_preview", { enginePath });

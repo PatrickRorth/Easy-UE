@@ -38,6 +38,7 @@ fn main() {
         "engine_extra",
         "free_space",
         "delete_engine",
+        "engine_preview",
         "list_add_targets",
         "add_to_project",
         "fab_show",

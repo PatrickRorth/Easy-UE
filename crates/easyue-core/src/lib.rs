@@ -19,3 +19,4 @@ pub mod engine_swap;
 pub mod install_folder;
 pub mod fab_page;
 pub mod project_add;
+pub mod preview;

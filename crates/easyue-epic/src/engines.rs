@@ -19,6 +19,22 @@ pub async fn fetch_remote_builds(session: &mut Session) -> Result<Vec<RemoteBuil
         .collect())
 }
 
+/// The catalog text naming an engine build's preview (e.g. "Preview 2").
+pub async fn fetch_version_title(session: &mut Session, namespace: &str, catalog_item_id: &str, app_name: &str) -> Result<Option<String>, EpicError> {
+    let asset = egs_api::api::types::epic_asset::EpicAsset {
+        namespace: namespace.into(),
+        catalog_item_id: catalog_item_id.into(),
+        app_name: app_name.into(),
+        ..Default::default()
+    };
+    let info = session.egs.try_asset_info(&asset).await.map_err(map_assets_err)?;
+    // Seen on UE_5.9 Preview 2: description "Preview 2", no version title.
+    Ok(info.and_then(|i| {
+        let title = i.release_info.as_ref().and_then(|r| r.iter().find(|x| x.app_id.as_deref() == Some(app_name)).and_then(|x| x.version_title.clone()));
+        title.or(i.description)
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

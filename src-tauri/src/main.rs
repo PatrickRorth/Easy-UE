@@ -106,6 +106,7 @@ fn main() {
             engines_job::engine_extra,
             engines_job::free_space,
             engines_job::delete_engine,
+            engines_job::engine_preview,
             project_job::list_add_targets,
             project_job::add_to_project,
             fab_view::fab_show,

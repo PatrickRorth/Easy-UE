@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { engineExtra, engineSize, listEngines, listPlugins, runPrereqs, type Engine, type EngineExtra, type EngineJobInfo, type Plugin } from "../lib/api";
+  import { enginePreview, engineExtra, engineSize, listEngines, listPlugins, runPrereqs, type Engine, type EngineExtra, type EngineJobInfo, type Plugin } from "../lib/api";
   import { gb, majorMinor } from "../lib/format";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
@@ -18,6 +18,8 @@
   let installFor = $state<Engine | null>(null);
   let installEngineOpen = $state(false);
   let extra = $state<Record<string, EngineExtra>>({});
+  /** "Preview 2" for preview engines, by path. */
+  let preview = $state<Record<string, string>>({});
   /** The delete waiting for confirmation: name, folder and size (null while measuring). */
   let confirmDelete = $state<{ name: string; path: string; bytes: number | null } | null>(null);
 
@@ -50,7 +52,10 @@
       const keep = list.find((e) => selectedPath && normPath(e.path) === normPath(selectedPath));
       if (keep ?? list[0]) select(keep ?? list[0]);
       for (const e of list) {
-        if (e.source === "Launcher") engineExtra(e.path).then((x) => (extra[e.path] = x)).catch(() => {});
+        if (e.source === "Launcher") {
+          engineExtra(e.path).then((x) => (extra[e.path] = x)).catch(() => {});
+          enginePreview(e.path).then((p) => { if (p) preview[e.path] = p; }).catch(() => {});
+        }
       }
     } catch (e) {
       engines = [];
@@ -119,7 +124,7 @@
     <div class="engines">
       {#each engines as e (e.path)}
         <button class="engine" class:on={selectedPath === e.path} onclick={() => select(e)}>
-          <b>UE {e.version}</b>
+          <b>UE {e.version}{#if preview[e.path]}<span class="preview">{" · "}{preview[e.path]}</span>{/if}</b>
           <small>{e.path}</small>
           {#if e.source === "Registry"}<span class="badge">{t.engines.sourceBuild}</span>{/if}
           {#if !e.editorExe}<span class="badge warn">{t.engines.noEditor}</span>{/if}
@@ -214,6 +219,7 @@
   .engine:hover { background: var(--hover); }
   .engine.on { border-color: var(--accent); }
   .engine b { font-size: 15px; font-weight: 600; }
+  .preview { color: var(--accent); font-weight: 600; }
   .engine small { color: var(--muted); font-size: 11px; }
   .parts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; max-width: 260px; }
   .actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: -14px 0 20px; }
