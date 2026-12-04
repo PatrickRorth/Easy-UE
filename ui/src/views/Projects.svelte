@@ -94,7 +94,7 @@
           <li class="card" title={e.path} ondblclick={() => startEngine(e)}>
             <div class="thumb" style="--h:{hueOf(e.version)}">
               {#if !noSplash[e.path]}
-                <img src={splash(e)} alt="" onerror={() => (noSplash[e.path] = true)} />
+                <img class="splash" src={splash(e)} alt="" onerror={() => (noSplash[e.path] = true)} />
               {/if}
             </div>
             <div class="info">
@@ -153,6 +153,8 @@
   .hint { font-size: 12px; }
   .preview { color: var(--accent); font-weight: 600; }
   ul.new { margin-bottom: 28px; }
+  /* Unreal's splash has a black loading bar in its bottom 71 of 370 rows: show only the picture. */
+  .thumb img.splash { height: 124%; object-position: top; }
   .small { padding: 3px 10px; font-size: 12px; }
   .create { margin-top: 8px; }
   ul {
