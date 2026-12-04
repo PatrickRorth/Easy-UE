@@ -111,5 +111,8 @@ pub fn install_candidates(library: &[LibraryAsset], engine_mm: &str, installed_f
         })
         .collect();
     out.sort_by_key(|c| c.title.to_lowercase());
+    // Epic's library can list the same asset twice: keep one row per asset.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|c| seen.insert(c.asset_id.to_ascii_lowercase()));
     out
 }

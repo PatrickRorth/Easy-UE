@@ -162,6 +162,16 @@ fn artifact_match_is_installable_legacy_match_is_not() {
 }
 
 #[test]
+fn install_candidates_once_per_asset_when_library_repeats_it() {
+    // Epic's library can list the same asset twice; the dialog needs one row per asset.
+    let lib = vec![
+        asset("A", None, vec![version("arta", &["UE_5.8"], &[("Windows", "5.8.0-1+++UE5")])]),
+        asset("A", None, vec![version("arta", &["UE_5.8"], &[("Windows", "5.8.0-1+++UE5")])]),
+    ];
+    assert_eq!(install_candidates(&lib, "5.8", &[]).len(), 1);
+}
+
+#[test]
 fn install_candidates_filter_by_engine_and_installed() {
     let lib = vec![
         asset("A", None, vec![
