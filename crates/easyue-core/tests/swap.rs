@@ -1,7 +1,7 @@
 use easyue_core::fab_updates::FAB_NAMESPACE;
 use easyue_core::installed::{plugin_dir, InstalledEntry, InstalledList};
 use easyue_core::swap::{
-    backup_dir, backup_prev_dir, commit_install, journal_path, new_staging_dir, recover, undo, undo_tmp_dir, work_dir, Fs, RealFs,
+    backup_bytes, backup_dir, backup_prev_dir, commit_install, keep_current, journal_path, new_staging_dir, recover, undo, undo_tmp_dir, work_dir, Fs, RealFs,
 };
 use std::fs;
 use std::io;
@@ -318,4 +318,29 @@ fn recover_rollback_drops_pending_epic_records() {
     recover(&s.engine, &mut s.list, &s.list_path);
     assert_eq!(marker(&plugin_dir(&s.engine, F)).as_deref(), Some("v1"));
     assert!(easyue_core::plugin_epic::pending_folders(&s.engine).is_empty());
+}
+
+#[test]
+fn keep_current_deletes_old_copy_and_ends_undo() {
+    let mut s = setup();
+    mk_plugin(&plugin_dir(&s.engine, F), "v1");
+    install(&mut s, "v2", "5.8.0-2", Some("5.8.0-1"));
+    fs::create_dir_all(backup_prev_dir(&s.engine, F)).unwrap();
+    assert!(backup_bytes(&s.engine, F) > 0);
+    let freed = keep_current(&s.engine, F, &mut s.list, &s.list_path).unwrap();
+    assert!(freed > 0);
+    assert!(!backup_dir(&s.engine, F).exists());
+    assert!(!backup_prev_dir(&s.engine, F).exists());
+    assert_eq!(marker(&plugin_dir(&s.engine, F)).as_deref(), Some("v2"), "plugin untouched");
+    assert!(!InstalledList::load(&s.list_path).get(&s.engine, F).unwrap().has_backup);
+    assert_eq!(backup_bytes(&s.engine, F), 0);
+}
+
+#[test]
+fn keep_current_on_fresh_install_just_ends_undo() {
+    let mut s = setup();
+    install(&mut s, "v1", "5.8.0-1", None);
+    assert_eq!(keep_current(&s.engine, F, &mut s.list, &s.list_path).unwrap(), 0);
+    assert!(plugin_dir(&s.engine, F).exists());
+    assert!(!InstalledList::load(&s.list_path).get(&s.engine, F).unwrap().has_backup);
 }

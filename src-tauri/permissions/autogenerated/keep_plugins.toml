@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-keep-plugins"
+description = "Enables the keep_plugins command without any pre-configured scope."
+commands.allow = ["keep_plugins"]
+
+[[permission]]
+identifier = "deny-keep-plugins"
+description = "Denies the keep_plugins command without any pre-configured scope."
+commands.deny = ["keep_plugins"]

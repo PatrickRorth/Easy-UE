@@ -35,7 +35,7 @@ export const buildLabel = (b: string) => {
   return cl ? `${ver} (CL ${cl})` : ver;
 };
 
-async function reloadInstalled() {
+export async function reloadInstalled() {
   try {
     jobs.easyueInstalled = await listEasyueInstalled();
   } catch {

@@ -405,17 +405,57 @@ pub async fn list_install_candidates(app: AppHandle, engine_path: String) -> Res
     Ok(install_candidates(&library, &major_minor(&engine.version), &folders))
 }
 
+/// A row in "Installed by EasyUE": the entry plus the size of its old copy.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledRow {
+    #[serde(flatten)]
+    pub entry: InstalledEntry,
+    pub backup_bytes: u64,
+}
+
 #[tauri::command]
-pub async fn list_easyue_installed() -> Result<Vec<InstalledEntry>, String> {
+pub async fn list_easyue_installed() -> Result<Vec<InstalledRow>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         InstalledList::load(&installed::default_path())
             .entries
             .into_iter()
             .filter(|e| e.has_backup && plugin_dir(&e.engine_path, &e.folder).is_dir())
+            .map(|e| InstalledRow { backup_bytes: swap::backup_bytes(&e.engine_path, &e.folder), entry: e })
             .collect()
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// "Keep": the update works, delete the old copy (no more Undo). None = every plugin.
+/// Returns the bytes freed.
+#[tauri::command]
+pub async fn keep_plugins(app: AppHandle, engine_path: Option<String>, folder: Option<String>) -> Result<u64, String> {
+    let st = app.state::<InstallState>();
+    if st.busy.swap(true, Ordering::SeqCst) {
+        return Err(texts::INSTALL_BUSY().into());
+    }
+    let _guard = BusyGuard(&st);
+    tauri::async_runtime::spawn_blocking(move || {
+        let list_path = installed::default_path();
+        let mut list = InstalledList::load(&list_path);
+        let targets: Vec<(PathBuf, String)> = list
+            .entries
+            .iter()
+            .filter(|e| e.has_backup)
+            .filter(|e| engine_path.as_deref().is_none_or(|p| normalize_path(&e.engine_path) == normalize_path(Path::new(p))))
+            .filter(|e| folder.as_deref().is_none_or(|f| e.folder == f))
+            .map(|e| (e.engine_path.clone(), e.folder.clone()))
+            .collect();
+        let mut freed = 0;
+        for (engine, f) in targets {
+            freed += swap::keep_current(&engine, &f, &mut list, &list_path).map_err(|e| texts::install_failed(&e.to_string()))?;
+        }
+        Ok(freed)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Finishes or rolls back swaps cut off by a crash, for every Epic engine.

@@ -194,6 +194,29 @@ pub fn commit_install(
     Ok(())
 }
 
+/// Bytes held by the old copies of `folder` (kept for Undo).
+pub fn backup_bytes(engine: &Path, folder: &str) -> u64 {
+    crate::install_folder::tree_size(&backup_dir(engine, folder)) + crate::install_folder::tree_size(&backup_prev_dir(engine, folder))
+}
+
+/// "Keep": the current version works, so the old copy is deleted and Undo ends.
+/// Undo is switched off first, so a failed delete never leaves an Undo that
+/// points at half a folder. Returns the bytes freed.
+pub fn keep_current(engine: &Path, folder: &str, list: &mut InstalledList, list_path: &Path) -> io::Result<u64> {
+    let freed = backup_bytes(engine, folder);
+    if let Some(mut e) = list.get(engine, folder).cloned() {
+        e.has_backup = false;
+        list.upsert(e);
+        list.save(list_path)?;
+    }
+    for dir in [backup_dir(engine, folder), backup_prev_dir(engine, folder)] {
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+    }
+    Ok(freed)
+}
+
 /// Rolls back the last install or update of `folder`.
 pub fn undo(fs: &dyn Fs, engine: &Path, folder: &str, list: &mut InstalledList, list_path: &Path) -> Result<(), SwapError> {
     let Some(old) = list.get(engine, folder).cloned() else {

@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { dismissNewPurchases, engineUpdateInfo, openUrl, type CheckView, type PartInfo } from "../lib/api";
+  import { dismissNewPurchases, engineUpdateInfo, keepPlugins, openUrl, type CheckView, type PartInfo } from "../lib/api";
   import { gb, relativeDate } from "../lib/format";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
   import InstallDialog from "./InstallDialog.svelte";
   import EngineInstallDialog from "./EngineInstallDialog.svelte";
   import JobCard from "./JobCard.svelte";
-  import { buildLabel, doCancel, doUndo, doUpdate, doUpdateEngine, engineLabel, epic, isRunning, jobRunning, jobs, pendingPlugins, runCheck } from "../lib/updates.svelte";
+  import { buildLabel, doCancel, doUndo, doUpdate, doUpdateEngine, engineLabel, epic, isRunning, jobRunning, jobs, pendingPlugins, reloadInstalled, runCheck } from "../lib/updates.svelte";
 
   let installAsset = $state<string | null>(null);
   let installEngineApp = $state<string | null>(null);
@@ -31,6 +31,17 @@
       }
     }
   });
+
+  const oldBytes = $derived(jobs.easyueInstalled.reduce((a, e) => a + (e.backupBytes ?? 0), 0));
+  async function keep(enginePath?: string, folder?: string) {
+    try {
+      const freed = await keepPlugins(enginePath, folder);
+      showToast(t.install.kept(gb(freed)));
+    } catch (e) {
+      showToast(t.error(e));
+    }
+    reloadInstalled();
+  }
 
   async function act(f: () => Promise<unknown>) {
     try {
@@ -106,14 +117,20 @@
     {/if}
 
     {#if jobs.easyueInstalled.length}
-      <h3>{t.install.easyueInstalled}</h3>
+      <h3>
+        {t.install.easyueInstalled}
+        {#if jobs.easyueInstalled.length > 1 && oldBytes > 0}
+          <button class="btn ghost small" disabled={jobRunning()} onclick={() => keep()}>{t.install.keepAll(gb(oldBytes))}</button>
+        {/if}
+      </h3>
       <ul>
         {#each jobs.easyueInstalled as e (e.enginePath + e.folder)}
           <li>
             <div class="info">
               <div class="title">{e.title}</div>
-              <small class="muted">{engineName(e.enginePath)} · {t.install.updatedTo(buildLabel(e.buildVersion))}</small>
+              <small class="muted">{engineName(e.enginePath)} · {t.install.updatedTo(buildLabel(e.buildVersion))}{#if e.backupBytes} · {t.install.oldCopy(gb(e.backupBytes))}{/if}</small>
             </div>
+            <button class="btn ghost" disabled={jobRunning()} title={t.install.keepHint(gb(e.backupBytes ?? 0))} onclick={() => keep(e.enginePath, e.folder)}>{t.install.keep}</button>
             <button class="btn ghost" disabled={jobRunning()} onclick={() => doUndo(e.enginePath, e.folder)}>{t.install.undo}</button>
           </li>
         {/each}

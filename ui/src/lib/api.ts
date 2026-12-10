@@ -155,6 +155,8 @@ export interface InstalledEntry {
   previousBuildVersion: string | null;
   installedAt: string;
   hasBackup: boolean;
+  /** Size of the old copy kept for Undo (only in list_easyue_installed). */
+  backupBytes?: number;
 }
 
 export const updatePlugin = (enginePath: string, artifactId: string) => invoke<void>("update_plugin", { enginePath, artifactId });
@@ -165,6 +167,8 @@ export const cancelInstall = () => invoke<void>("cancel_install");
 export const getInstallState = () => invoke<InstallJobView>("get_install_state");
 export const listInstallCandidates = (enginePath: string) => invoke<InstallCandidate[]>("list_install_candidates", { enginePath });
 export const listEasyueInstalled = () => invoke<InstalledEntry[]>("list_easyue_installed");
+/** Deletes old copies (ends Undo). No arguments = every plugin. Returns bytes freed. */
+export const keepPlugins = (enginePath?: string, folder?: string) => invoke<number>("keep_plugins", { enginePath: enginePath ?? null, folder: folder ?? null });
 export const onInstallState = (f: (s: InstallJobView) => void): Promise<UnlistenFn> =>
   listen<InstallJobView>("install-state", (e) => f(e.payload));
 
