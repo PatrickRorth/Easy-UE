@@ -5,7 +5,6 @@
   import { folderOf, hueOf, majorMinor, relativeDate } from "../lib/format";
   import { t } from "../lib/strings";
   import { showToast } from "../lib/toast.svelte";
-  import UpdatePill from "../components/UpdatePill.svelte";
 
   let projects = $state<ProjectView[] | null>(null);
   let query = $state("");
@@ -109,7 +108,6 @@
 
   <div class="view-head">
     <h1>{t.projects.title}</h1>
-    <UpdatePill />
     <input class="input" placeholder={t.projects.search} bind:value={query} />
   </div>
 

@@ -5,6 +5,7 @@
   import Engines from "./views/Engines.svelte";
   import FabShop from "./views/FabShop.svelte";
   import Settings from "./views/Settings.svelte";
+  import UpdatePill from "./components/UpdatePill.svelte";
   import { toast } from "./lib/toast.svelte";
   import { initEpic } from "./lib/updates.svelte";
 
@@ -23,6 +24,10 @@
 <div class="shell">
   <Sidebar current={view} onselect={(v) => (view = v)} />
   <main>
+    <!-- Updates sit at the top of the window. Not on the Fab page: its store
+         page lies above all HTML and would hide the update list. -->
+    {#if view !== "fab"}<header class="topbar"><UpdatePill /></header>{/if}
+    <div class="content">
     {#if view === "projects"}
       {#key projectsKey}<Projects />{/key}
     {:else if view === "engines"}
@@ -32,6 +37,7 @@
     {:else}
       <Settings onchange={() => projectsKey++} />
     {/if}
+    </div>
     {#if fabOpened}
       <div class="keep" class:hidden={view !== "fab"}><FabShop active={view === "fab"} /></div>
     {/if}
@@ -44,7 +50,9 @@
 
 <style>
   .shell { display: flex; height: 100%; }
-  main { flex: 1; min-width: 0; position: relative; }
+  main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
+  .topbar { display: flex; justify-content: flex-end; padding: 12px 26px 0; flex-shrink: 0; }
+  .content { flex: 1; min-height: 0; position: relative; }
   .keep { position: absolute; inset: 0; }
   .keep.hidden { visibility: hidden; pointer-events: none; }
   .toast {

@@ -52,7 +52,7 @@
         {#each view.engines as e (e.appName)}
           <li>
             <div class="info">
-              <div class="title">{t.updates.engineUpdate(engineLabel(e.appName), e.installedVersion, e.latestVersion)}</div>
+              <div class="title">{e.installedVersion === e.latestVersion ? t.updates.engineBuild(engineLabel(e.appName), e.installedVersion, e.installedCl, e.latestCl) : t.updates.engineUpdate(engineLabel(e.appName), e.installedVersion, e.latestVersion)}</div>
               {#each newParts[e.enginePath] ?? [] as p (p.tag)}
                 <small class="muted block">{t.updates.newPart(p.label, gb(p.bytes))}</small>
               {/each}
